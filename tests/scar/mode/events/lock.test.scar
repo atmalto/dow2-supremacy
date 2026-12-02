@@ -1,0 +1,25 @@
+-- mode/features R12, R13: the life of a blocker. Run in a match after the mode files.
+local function case(name, body)
+  local ok, err = pcall(body)
+  if ok then print('SUPT PASS ' .. name) else print('SUPT FAIL ' .. name .. ': ' .. tostring(err)) end
+end
+local function expect(got, wanted, what)
+  if got ~= wanted then error(what .. ' = ' .. tostring(got) .. ', wanted ' .. tostring(wanted)) end
+end
+
+case('r12_a_blocker_dead_in_time_is_beaten_once', function()
+  local lock = SupLock.new(100, 180)
+  expect(SupLock.step(lock, 200, true, false), nil, 'alive')
+  expect(SupLock.step(lock, 280, false, false), 'beaten', 'dead on the limit second')
+  expect(lock.done, true, 'done')
+  expect(SupLock.step(lock, 281, false, false), nil, 'only once')
+end)
+
+case('r13_after_the_limit_the_penalty_holds_the_point_until_all_are_dead', function()
+  local lock = SupLock.new(100, 180)
+  expect(SupLock.step(lock, 280, true, false), 'unleash', 'limit passed')
+  expect(SupLock.step(lock, 281, false, true), nil, 'penalty alive')
+  expect(SupLock.step(lock, 282, true, false), nil, 'blocker alive')
+  expect(SupLock.step(lock, 283, false, false), 'cleared', 'all dead')
+  expect(SupLock.step(lock, 284, false, false), nil, 'only once')
+end)

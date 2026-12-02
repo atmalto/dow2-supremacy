@@ -1,0 +1,101 @@
+-- Rules of mode/vp-hold, fed with made-up time and holders (R9). Run in a match after victory/vp_rules.scar.
+local function case(name, body)
+  local ok, err = pcall(body)
+  if ok then print('SUPT PASS ' .. name) else print('SUPT FAIL ' .. name .. ': ' .. tostring(err)) end
+end
+local function expect(got, wanted, what)
+  if got ~= wanted then error(what .. ' = ' .. tostring(got) .. ', wanted ' .. tostring(wanted)) end
+end
+local all, two, none = { true, true, true }, { true, true, false }, { false, false, false }
+local function new(settings)
+  local lines = {}
+  local match = SupVp.new(settings)
+  match.log = function(text) lines[#lines + 1] = text end
+  return match, lines
+end
+
+case('r16_countdown_and_time_marks_are_printed_once', function()
+  local match, lines = new({ countdown = 60, limit = 400 })
+  SupVp.step(match, 100, two); SupVp.step(match, 101, two)
+  expect(table.concat(lines, ', '), 'SUP_MODE time left 300', 'time mark')
+  SupVp.step(match, 110, all); SupVp.step(match, 140, all); SupVp.step(match, 141, all)
+  SupVp.step(match, 142, two); SupVp.step(match, 150, all); SupVp.step(match, 180, all)
+  expect(table.concat(lines, ', ', 2), 'SUP_MODE countdown started, SUP_MODE countdown 30, SUP_MODE countdown stopped, '
+    .. 'SUP_MODE countdown started, SUP_MODE countdown 30', 'countdown marks')
+end)
+
+case('r1_two_of_three_points_start_nothing', function()
+  local match = new()
+  SupVp.step(match, 10, two)
+  expect(match.started, nil, 'started')
+end)
+
+case('r2_holding_all_three_starts_a_120_second_countdown', function()
+  local match = new()
+  SupVp.step(match, 10, all)
+  expect(match.started, 10, 'started')
+  expect(SupVp.step(match, 129, all), nil, 'verdict at 119 s')
+end)
+
+case('r3_losing_a_point_restarts_the_full_countdown', function()
+  local match = new()
+  SupVp.step(match, 10, all)
+  SupVp.step(match, 100, two)
+  expect(match.started, nil, 'started after loss')
+  SupVp.step(match, 200, all)
+  expect(SupVp.step(match, 319, all), nil, 'verdict at 119 s')
+end)
+
+case('r4_countdown_reaching_zero_wins', function()
+  local match = new()
+  SupVp.step(match, 10, all)
+  expect(SupVp.step(match, 130, all), 'win', 'verdict')
+end)
+
+case('r5_not_holding_all_at_40_minutes_loses', function()
+  local match = new()
+  expect(SupVp.step(match, 2399, two), nil, 'verdict before the limit')
+  expect(SupVp.step(match, 2400, two), 'loss', 'verdict at the limit')
+end)
+
+case('r5_countdown_running_at_the_limit_may_finish', function()
+  local match = new()
+  SupVp.step(match, 2350, all)
+  expect(SupVp.step(match, 2401, all), nil, 'verdict while counting')
+  expect(SupVp.step(match, 2470, all), 'win', 'verdict')
+end)
+
+case('r5_countdown_broken_after_the_limit_loses', function()
+  local match = new()
+  SupVp.step(match, 2350, all)
+  expect(SupVp.step(match, 2410, two), 'loss', 'verdict')
+end)
+
+case('r5_taking_all_three_only_after_the_limit_loses', function()
+  local match = new()
+  expect(SupVp.step(match, 2401, all), 'loss', 'verdict')
+end)
+
+case('r6_a_verdict_never_changes', function()
+  local match = new()
+  SupVp.step(match, 2400, none)
+  expect(SupVp.step(match, 2500, all), 'loss', 'verdict')
+  expect(match.started, nil, 'started')
+end)
+
+case('r7_durations_are_settings', function()
+  local match = new({ countdown = 5, limit = 20 })
+  SupVp.step(match, 1, all)
+  expect(SupVp.step(match, 6, all), 'win', 'verdict')
+  expect(SupVp.step(new({ countdown = 5, limit = 20 }), 20, none), 'loss', 'verdict')
+end)
+
+case('r8_changes_are_logged', function()
+  local match, lines = new({ countdown = 5, limit = 100 })
+  SupVp.step(match, 1, all)
+  SupVp.step(match, 2, two)
+  SupVp.step(match, 3, all)
+  SupVp.step(match, 8, all)
+  expect(table.concat(lines, '|'),
+    'SUP_MODE countdown started|SUP_MODE countdown stopped|SUP_MODE countdown started|SUP_MODE verdict win', 'log')
+end)

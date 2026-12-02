@@ -1,0 +1,72 @@
+-- mode/vp-hold game side, with a made-up game. Run in a match after victory/vp_rules.scar and victory/vp_match.scar.
+local function case(name, body)
+  local ok, err = pcall(body)
+  if ok then print('SUPT PASS ' .. name) else print('SUPT FAIL ' .. name .. ': ' .. tostring(err)) end
+end
+local function expect(got, wanted, what)
+  if got ~= wanted then error(what .. ' = ' .. tostring(got) .. ', wanted ' .. tostring(wanted)) end
+end
+local function fake(points)
+  local game = { now = 500, owner = {}, winner = nil, tick = nil, stopped = false, lines = {} }
+  game.ops = {
+    victory_points = function() return points end,
+    held_by_humans = function(point) return game.owner[point] == 'human' end,
+    time = function() return game.now end,
+    every_second = function(step) game.tick = step end,
+    stop = function() game.stopped = true end,
+    give_match = function(to) game.winner = to end,
+    log = function(text) game.lines[#game.lines + 1] = text end,
+  }
+  return game
+end
+
+case('r13_start_stops_the_stock_ticker_once', function()
+  local game = fake({ 'a', 'b', 'c' })
+  local done = {}
+  game.ops.stop_stock_ticker = function() done[#done + 1] = 'ticker' end
+  SupVpMatch.start({ countdown = 3, limit = 10 }, game.ops)
+  game.now = 501
+  game.tick()
+  expect(table.concat(done, ' '), 'ticker', 'calls')
+end)
+
+case('r13_a_match_without_the_stock_ticker_is_left_alone', function()
+  local saved = WinCondition_VPHeartbeat
+  WinCondition_VPHeartbeat = nil
+  local ok, err = pcall(SupVpMatch.game_ops.stop_stock_ticker)
+  WinCondition_VPHeartbeat = saved
+  expect(ok, true, 'no error (' .. tostring(err) .. ')')
+end)
+
+case('r15_a_second_start_does_not_start', function()
+  local game = fake({ 'a', 'b', 'c' })
+  game.ops.already_running = function() return true end
+  expect(SupVpMatch.start({ countdown = 3, limit = 10 }, game.ops), nil, 'second start')
+  expect(game.lines[1], 'SUP_MODE already running', 'log')
+  expect(game.tick, nil, 'tick')
+end)
+
+case('r10_other_than_three_points_does_not_start', function()
+  local game = fake({ 'a', 'b' })
+  expect(SupVpMatch.start({}, game.ops), nil, 'match')
+  expect(game.tick, nil, 'tick')
+  expect(game.lines[1], 'SUP_MODE not started: 2 victory points, 3 needed', 'log')
+end)
+
+case('r11_r12_humans_holding_all_three_get_the_match', function()
+  local game = fake({ 'a', 'b', 'c' })
+  SupVpMatch.start({ countdown = 3, limit = 100 }, game.ops)
+  game.owner = { a = 'human', b = 'human', c = 'human' }
+  for second = 1, 4 do game.now = 500 + second; game.tick() end
+  expect(game.winner, 'humans', 'winner')
+  expect(game.stopped, true, 'stopped')
+end)
+
+case('r11_r12_the_limit_counts_from_the_start_and_gives_the_match_to_the_ai', function()
+  local game = fake({ 'a', 'b', 'c' })
+  SupVpMatch.start({ countdown = 3, limit = 10 }, game.ops)
+  game.now = 509; game.tick()
+  expect(game.winner, nil, 'winner before the limit')
+  game.now = 510; game.tick()
+  expect(game.winner, 'ai', 'winner')
+end)

@@ -1,0 +1,69 @@
+-- ui/match-hud and mode/features R17, R5, with a made-up game. Run in a match after core/hud_feed.scar.
+local function case(name, body)
+  local ok, err = pcall(body)
+  if ok then print('SUPT PASS ' .. name) else print('SUPT FAIL ' .. name .. ': ' .. tostring(err)) end
+end
+local function expect(got, wanted, what)
+  if got ~= wanted then error(what .. ' = ' .. tostring(got) .. ', wanted ' .. tostring(wanted)) end
+end
+local function fake()
+  -- The lines are kept, never printed, so the real panel is not fed.
+  local game = { now = 100, lines = {}, stopped = false, rows = {},
+    match = { limit = 2400, countdown = 120, started = nil, verdict = nil } }
+  game.ops = {
+    every_second = function(step) game.tick = step end,
+    stop = function() game.stopped = true end,
+    time = function() return game.now end,
+    match = function() return game.match, 100 end,
+    points = function() return { mine = 1, theirs = 2 } end,
+    rows = function() return game.rows end,
+    log = function(text) table.insert(game.lines, text) end,
+  }
+  game.at = function(second)
+    game.now = 100 + second
+    game.lines = {}
+    game.tick()
+    return table.concat(game.lines, '\n')
+  end
+  return game
+end
+
+case('r1_r2_the_head_line_carries_points_and_time', function()
+  local game = fake()
+  SupHud.start(game.ops)
+  expect(game.at(360), 'SUP_HUD left=2040 mine=1 theirs=2 win=-1 hold=120 rows=0', 'line')
+end)
+
+case('r3_a_running_countdown_gives_the_seconds_left', function()
+  local game = fake()
+  game.match.started = 350
+  SupHud.start(game.ops)
+  expect(game.at(360), 'SUP_HUD left=2040 mine=1 theirs=2 win=110 hold=120 rows=0', 'line')
+end)
+
+case('features_r17_rows_come_before_the_head_line_which_counts_them', function()
+  local game = fake()
+  game.rows = {
+    { kind = 'timer', rank = 10, value = 25, max = 0, label = 'Cult ritual', detail = 'Kill the cultists' },
+    { kind = 'bar', rank = 30, value = 14, max = 20, label = 'Enemy morale', detail = 'a|b' },
+  }
+  SupHud.start(game.ops)
+  expect(game.at(360), 'SUP_ROW|timer|10|25|0|Cult ritual|Kill the cultists\n'
+    .. 'SUP_ROW|bar|30|14|20|Enemy morale|a b\n'
+    .. 'SUP_HUD left=2040 mine=1 theirs=2 win=-1 hold=120 rows=2', 'lines')
+end)
+
+case('r9_the_first_numbers_come_as_the_feed_starts', function()
+  local game = fake()
+  SupHud.start(game.ops)
+  expect(table.concat(game.lines, '\n'), 'SUP_HUD left=2400 mine=1 theirs=2 win=-1 hold=120 rows=0', 'line')
+end)
+
+case('r9_the_feed_stops_at_the_verdict', function()
+  local game = fake()
+  SupHud.start(game.ops)
+  game.match.verdict = 'win'
+  game.at(360)
+  expect(game.stopped, true, 'stopped')
+  expect(table.getn(game.lines), 0, 'lines')
+end)

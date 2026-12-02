@@ -1,0 +1,49 @@
+-- Timed tech (specs/mode/extras R1-R3, mode/features). Run in a match after the mode files.
+local function case(name, body)
+  local ok, err = pcall(body)
+  if ok then print('SUPT PASS ' .. name) else print('SUPT FAIL ' .. name .. ': ' .. tostring(err)) end
+end
+local function expect(got, wanted, what)
+  if got ~= wanted then error(what .. ' = ' .. tostring(got) .. ', wanted ' .. tostring(wanted)) end
+end
+local function fake()
+  local game = { now = 100, done = {}, lines = {} }
+  local function did(text) game.done[#game.done + 1] = text end
+  game.ops = {
+    humans = function() return { 'me' } end,
+    race_of = function() return 'race_ork' end,
+    forbid = function(player, upgrade) did('forbid ' .. player .. ' ' .. upgrade) end,
+    grant = function(player, upgrade) did('grant ' .. player .. ' ' .. upgrade) end,
+    time = function() return game.now end,
+    every_second = function(step) game.tick = step end,
+    log = function(text) game.lines[#game.lines + 1] = text end,
+  }
+  game.calls = function()
+    local text = table.concat(game.done, ', ')
+    game.done = {}
+    return text
+  end
+  game.at = function(second) game.now = 100 + second; game.tick() end
+  return game
+end
+local tier = 'upgrade\\pvp\\race_ork\\research\\tier_'
+
+case('r1_r2_tiers_are_removed_at_start_and_granted_once_at_their_time', function()
+  local game = fake()
+  SupTechMatch.start({ tier2_at = 10, tier3_at = 20 }, game.ops)
+  expect(game.calls(), 'forbid me ' .. tier .. '2, forbid me ' .. tier .. '3', 'at start')
+  game.at(9)
+  expect(game.calls(), '', 'before')
+  game.at(10); game.at(11)
+  expect(game.calls(), 'grant me ' .. tier .. '2', 'tier 2')
+  game.at(25)
+  expect(game.calls(), 'grant me ' .. tier .. '3', 'tier 3')
+  expect(table.concat(game.lines, ', '), 'SUP_TECH tier 2 granted, SUP_TECH tier 3 granted', 'lines')
+end)
+
+case('r3_a_tier_set_to_0_is_left_alone', function()
+  local game = fake()
+  SupTechMatch.start({ tier2_at = 0, tier3_at = 5 }, game.ops)
+  game.at(6)
+  expect(game.calls(), 'forbid me ' .. tier .. '3, grant me ' .. tier .. '3', 'calls')
+end)

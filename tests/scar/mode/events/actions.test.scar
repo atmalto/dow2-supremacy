@@ -1,0 +1,44 @@
+-- mode/features R11-R14: carrying out a catalog entry. Run in a match after the mode files.
+local function case(name, body)
+  local ok, err = pcall(body)
+  if ok then print('SUPT PASS ' .. name) else print('SUPT FAIL ' .. name .. ': ' .. tostring(err)) end
+end
+local function expect(got, wanted, what)
+  if got ~= wanted then error(what .. ' = ' .. tostring(got) .. ', wanted ' .. tostring(wanted)) end
+end
+local function run(entry, side, extra)
+  local done = {}
+  local handle = SupActions.run(entry, side, { position = 'at', group = 'g', extra = extra or 0 }, {
+    spawn_squads = function(who, group, blueprints, position, count)
+      table.insert(done, who .. ' ' .. count .. ' of ' .. table.getn(blueprints) .. ' ' .. group .. ' ' .. position)
+      return 'squads'
+    end,
+    build = function(group, path, position) table.insert(done, 'build ' .. path .. ' ' .. position); return 'built' end,
+    cast = function(path, position) table.insert(done, 'cast ' .. path .. ' ' .. position) end,
+    pay = function(amount) table.insert(done, 'pay ' .. amount) end,
+    heal = function() table.insert(done, 'heal') end,
+  })
+  return table.concat(done, ', '), handle
+end
+
+case('r11_squads_are_spawned_for_their_side_with_the_intensity_extra', function()
+  local done, handle = run({ squads = { 'a', 'b' }, count = 3 }, 'enemy', 1)
+  expect(done, 'enemy 4 of 2 g at', 'call')
+  expect(handle.kind .. ' ' .. handle.group, 'squads squads', 'handle')
+  expect(run({ squads = { 'a' }, count = 1 }, 'enemy', -1), 'enemy 1 of 1 g at', 'at least one')
+  expect(run({ squads = { 'a' }, count = 1 }, 'allies', 2), 'allies 1 of 1 g at', 'no extra for allies')
+end)
+
+case('r11_a_building_is_placed_and_can_be_watched', function()
+  local done, handle = run({ building = 'ebps\\w' }, 'enemy')
+  expect(done, 'build ebps\\w at', 'call')
+  expect(handle.kind, 'building', 'handle')
+end)
+
+case('r14_an_ability_a_payment_and_a_heal_leave_nothing_to_watch', function()
+  local done, handle = run({ ability = 'x' }, 'enemy')
+  expect(done, 'cast x at', 'cast')
+  expect(handle, nil, 'handle')
+  expect(run({ pay = 500 }, 'allies'), 'pay 500', 'pay')
+  expect(run({ heal = 1 }, 'allies'), 'heal', 'heal')
+end)

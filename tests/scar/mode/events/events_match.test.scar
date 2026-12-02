@@ -1,0 +1,138 @@
+-- mode/features R8-R15, R21: events in a made-up game. Run in a match after the mode files.
+local function case(name, body)
+  local ok, err = pcall(body)
+  if ok then print('SUPT PASS ' .. name) else print('SUPT FAIL ' .. name .. ': ' .. tostring(err)) end
+end
+local function expect(got, wanted, what)
+  if got ~= wanted then error(what .. ' = ' .. tostring(got) .. ', wanted ' .. tostring(wanted)) end
+end
+local function content()
+  return {
+    events = {
+      ritual = { title = 'Ritual', hint = 'Kill them', trigger = { at = 10, every = 20 }, spot = 'open_point',
+        blocker = 'guards', limit = 30, reward = 'coin', penalty = 'beast' },
+      other = { title = 'Other', hint = 'Break it', trigger = { at = 10 }, spot = 'open_point',
+        blocker = 'wall', limit = 100, reward = 'coin', penalty = 'beast' },
+      raid = { title = 'Raid', trigger = { at = 10 }, spot = 'entry', strike = 'beast' },
+      grab = { title = 'Grab', trigger = { captured = 'victory', delay = 0, cooldown = 100 }, spot = 'trigger_point',
+        strike = 'shells' },
+    },
+    catalog = {
+      blockers = { guards = { squads = { 'a' }, count = 2 }, wall = { building = 'w' } },
+      specials = { beast = { squads = { 'b' }, count = 1 }, shells = { ability = 's' } },
+      rewards = { coin = { pay = 500 } },
+    },
+  }
+end
+local function fake()
+  local game = { now = 0, done = {}, lines = {}, held = {}, dead = {}, points = { 'p', 'q' }, neutral = {} }
+  local function did(what) table.insert(game.done, what) end
+  game.ops = {
+    time = function() return game.now end,
+    every_second = function(step) game.tick = step end,
+    log = function(text) table.insert(game.lines, text) end,
+    points = function(kind) return kind == 'victory' and game.points or {} end,
+    held = function(point) return game.held[point] == true end,
+    neutralize = function(point) game.neutral[point] = (game.neutral[point] or 0) + 1 end,
+    position = function(point) return point end,
+    human_position = function() return 'squad' end,
+    human_base = function() return 'base' end,
+    entry_position = function() return 'gate' end,
+    alive = function(handle) return handle ~= nil and not game.dead[handle.group] end,
+    actions = {
+      spawn_squads = function(side, group, _, position) did(side .. ' squads ' .. position); return group end,
+      build = function(group, _, position) did('build ' .. position); return group end,
+      cast = function(_, position) did('cast ' .. position) end,
+      pay = function(amount) did('pay ' .. amount) end,
+      heal = function() did('heal') end,
+    },
+  }
+  game.start = function(allow)
+    SupEventsMatch.start({ allow = allow, every_scale = 1, count_extra = 0 }, content(), game.ops)
+  end
+  game.at = function(second) game.now = second; game.tick() end
+  game.calls = function()
+    local text = table.concat(game.done, ', ')
+    game.done = {}
+    return text
+  end
+  return game
+end
+
+case('r11_r12_a_blocker_locks_the_point_until_dead_then_pays', function()
+  local game = fake()
+  game.start({ 'ritual' })
+  game.at(10); game.at(11)
+  expect(game.calls(), 'enemy squads p', 'blocker')
+  expect(game.neutral.p, 2, 'kept neutral')
+  game.dead.sg_sup_ritual_blocker = true
+  game.at(12); game.at(13)
+  expect(game.calls(), 'pay 500', 'reward')
+  expect(game.neutral.p, 2, 'released')
+  expect(table.concat(game.lines, ', '), 'SUP_EVENT ritual started, SUP_EVENT ritual beaten', 'lines')
+end)
+
+case('r13_a_late_blocker_brings_the_penalty_once_and_no_reward', function()
+  local game = fake()
+  game.start({ 'ritual' })
+  game.at(10); game.calls()
+  game.at(40); game.at(41)
+  expect(game.calls(), 'enemy squads p', 'penalty')
+  game.dead.sg_sup_ritual_blocker = true
+  game.at(42)
+  expect(game.neutral.p, 4, 'still locked while the penalty lives')
+  game.dead.sg_sup_ritual_penalty = true
+  game.at(43); game.at(44)
+  expect(game.calls(), '', 'no reward')
+  expect(game.neutral.p, 4, 'released')
+end)
+
+case('r9_r10_a_running_event_is_skipped_and_points_are_not_shared', function()
+  local game = fake()
+  game.start({ 'ritual', 'other' })
+  game.at(10)
+  expect(game.calls(), 'enemy squads p, build q', 'one point each')
+  game.at(30)
+  expect(game.calls(), '', 'the ritual is still running')
+end)
+
+case('r9_without_a_usable_point_the_firing_is_skipped', function()
+  local game = fake()
+  game.held = { p = true, q = true }
+  game.start({ 'ritual' })
+  game.at(10)
+  expect(game.calls(), '', 'calls')
+  expect(table.getn(game.lines), 0, 'lines')
+end)
+
+case('r14_a_strike_happens_once_at_its_spot', function()
+  local game = fake()
+  game.start({ 'raid' })
+  game.at(10); game.at(11)
+  expect(game.calls(), 'enemy squads gate', 'strike')
+  expect(game.lines[1], 'SUP_EVENT raid strike', 'line')
+end)
+
+case('r8_capturing_a_point_fires_its_event_there', function()
+  local game = fake()
+  game.start({ 'grab' })
+  game.at(1)
+  game.held.q = true
+  game.at(2); game.at(3)
+  expect(game.calls(), 'cast q', 'cast on the captured point')
+end)
+
+case('r21_rows_for_a_locked_event_and_a_new_strike', function()
+  local game = fake()
+  game.start({ 'ritual', 'raid' })
+  game.at(10)
+  local rows = SupEventsMatch.rows(15)
+  expect(table.getn(rows), 2, 'rows')
+  expect(rows[1].kind .. ' ' .. rows[1].rank .. ' ' .. rows[1].label .. ' ' .. rows[1].value, 'timer 10 Ritual 25', 'lock')
+  expect(rows[1].detail, 'Kill them', 'hint')
+  expect(rows[2].kind .. ' ' .. rows[2].rank .. ' ' .. rows[2].label, 'message 20 Raid', 'strike')
+  game.at(40)
+  rows = SupEventsMatch.rows(41)
+  expect(table.getn(rows), 1, 'the strike message is gone')
+  expect(rows[1].kind .. ' ' .. rows[1].detail, 'message Locked: kill the enemy there', 'after the limit')
+end)

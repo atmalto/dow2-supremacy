@@ -1,0 +1,47 @@
+-- mode/announce, event texts from the event list (mode/features R2). Run in a match after core/announce.scar.
+local function case(name, body)
+  local ok, err = pcall(body)
+  if ok then print('SUPT PASS ' .. name) else print('SUPT FAIL ' .. name .. ': ' .. tostring(err)) end
+end
+local function expect(got, wanted, what)
+  if got ~= wanted then error(what .. ' = ' .. tostring(got) .. ', wanted ' .. tostring(wanted)) end
+end
+local event_list = { ritual = { title = 'Cult ritual', hint = 'Kill the cultists' }, flank = { title = 'Flank attack' } }
+local function fake(settings)
+  local printed, shown = {}, {}
+  settings.event_list = event_list
+  local say = SupAnnounce.new(settings, function(text) table.insert(shown, text) end,
+    function(line) table.insert(printed, line) end)
+  return say, printed, shown
+end
+
+case('r1_r2_a_needed_line_is_printed_and_shown', function()
+  local say, printed, shown = fake({ announce = 1 })
+  say('SUP_EVENT flank strike'); say('SUP_MODE countdown 30'); say('SUP_MODE time left 300'); say('SUP_MODE time left 60')
+  expect(table.concat(printed, ', '),
+    'SUP_EVENT flank strike, SUP_MODE countdown 30, SUP_MODE time left 300, SUP_MODE time left 60', 'printed')
+  expect(table.concat(shown, ' | '),
+    'Flank attack | Victory in 30 seconds | 5 minutes left | 1 minute left', 'shown')
+end)
+
+case('r2_each_outcome_of_a_blocker_event_has_its_text', function()
+  local say, _, shown = fake({ announce = 1 })
+  say('SUP_EVENT ritual started'); say('SUP_EVENT ritual beaten'); say('SUP_EVENT ritual unleash')
+  say('SUP_EVENT ritual cleared')
+  expect(table.concat(shown, ' | '),
+    'Cult ritual: Kill the cultists | Cult ritual beaten | Cult ritual: it breaks free | Cult ritual cleared', 'shown')
+end)
+
+case('r3_other_lines_are_only_printed', function()
+  local say, printed, shown = fake({ announce = 1 })
+  say('SUP_AI economy before req=1 after req=2'); say('SUP_EVENT unknown started')
+  expect(table.getn(printed), 2, 'printed')
+  expect(table.getn(shown), 0, 'shown')
+end)
+
+case('r2_announce_0_shows_nothing', function()
+  local say, printed, shown = fake({ announce = 0 })
+  say('SUP_EVENT flank strike')
+  expect(table.getn(printed), 1, 'printed')
+  expect(table.getn(shown), 0, 'shown')
+end)

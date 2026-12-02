@@ -1,0 +1,49 @@
+-- mode/features R7-R9: which events fire when. Run in a match after the mode files.
+local function case(name, body)
+  local ok, err = pcall(body)
+  if ok then print('SUPT PASS ' .. name) else print('SUPT FAIL ' .. name .. ': ' .. tostring(err)) end
+end
+local function expect(got, wanted, what)
+  if got ~= wanted then error(what .. ' = ' .. tostring(got) .. ', wanted ' .. tostring(wanted)) end
+end
+local events = {
+  once = { trigger = { at = 10 } },
+  again = { trigger = { at = 10, every = 40 } },
+  taken = { trigger = { captured = 'victory', delay = 5, cooldown = 60 } },
+}
+local function names(fired)
+  local out = {}
+  for _, one in ipairs(fired) do table.insert(out, one.name .. (one.point and ('@' .. one.point) or '')) end
+  return table.concat(out, ' ')
+end
+
+case('r7_a_time_trigger_fires_on_its_second_then_every_so_often', function()
+  local list = SupTriggers.new(events, { 'again', 'once' }, 1)
+  expect(names(SupTriggers.due(list, 9)), '', 'before')
+  expect(names(SupTriggers.due(list, 10)), 'again once', 'on the second, in the allowed order')
+  expect(names(SupTriggers.due(list, 49)), '', 'between')
+  expect(names(SupTriggers.due(list, 50)), 'again', 'again')
+end)
+
+case('r7_the_scale_stretches_the_repeat_not_the_first_time', function()
+  local list = SupTriggers.new(events, { 'again' }, 1.5)
+  expect(names(SupTriggers.due(list, 10)), 'again', 'first')
+  expect(names(SupTriggers.due(list, 69)), '', 'before 70')
+  expect(names(SupTriggers.due(list, 70)), 'again', 'at 70')
+end)
+
+case('r7_only_allowed_events_fire', function()
+  expect(names(SupTriggers.due(SupTriggers.new(events, { 'once' }, 1), 100)), 'once', 'fired')
+end)
+
+case('r8_a_capture_fires_after_the_delay_and_not_again_during_the_cooldown', function()
+  local list = SupTriggers.new(events, { 'taken' }, 1)
+  SupTriggers.captured(list, 'requisition', 20, 'r')
+  SupTriggers.captured(list, 'victory', 20, 'p')
+  expect(names(SupTriggers.due(list, 24)), '', 'during the delay')
+  expect(names(SupTriggers.due(list, 25)), 'taken@p', 'after it')
+  SupTriggers.captured(list, 'victory', 79, 'q')
+  expect(names(SupTriggers.due(list, 90)), '', 'cooldown')
+  SupTriggers.captured(list, 'victory', 80, 'q')
+  expect(names(SupTriggers.due(list, 85)), 'taken@q', 'after the cooldown')
+end)

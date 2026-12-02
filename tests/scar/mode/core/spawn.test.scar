@@ -1,0 +1,90 @@
+-- Spawn spots (specs/mode/events R10), no game calls. Run in a match after the mode files.
+local function case(name, body)
+  local ok, err = pcall(body)
+  if ok then print('SUPT PASS ' .. name) else print('SUPT FAIL ' .. name .. ': ' .. tostring(err)) end
+end
+local function expect(got, wanted, what)
+  if got ~= wanted then error(what .. ' = ' .. tostring(got) .. ', wanted ' .. tostring(wanted)) end
+end
+local function gap(a, b)
+  return math.sqrt((a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z))
+end
+
+local function held(order, alive)
+  local done, waiting = {}, {}
+  local before = SupSpawn.holding
+  SupSpawn.holding = {}   -- these made-up groups must not reach a real momentum retreat
+  SupSpawn.hold('ai', 'g', order and function(group) table.insert(done, 'order ' .. group) end, {
+    lock = function(_, group) table.insert(done, 'lock ' .. group) end,
+    alive = function() return alive end,
+    later = function(act, seconds) table.insert(waiting, { act = act, seconds = seconds }) end,
+  })
+  SupSpawn.holding = before
+  return done, waiting
+end
+
+case('extras_r5_attackers_are_ordered_again_and_placed_squads_are_known', function()
+  local before = SupSpawn.holding
+  SupSpawn.holding = {}
+  local done = {}
+  local ops = {
+    lock = function() end,
+    alive = function(group) return group ~= 'dead' end,
+    later = function() end,
+    contains = function(group, squad) return group == squad end,
+  }
+  local function order(group) table.insert(done, group) end
+  local ok, err = pcall(function()
+    SupSpawn.hold('ai', 'wave', order, ops)
+    SupSpawn.hold('ai', 'wave', order, ops)
+    SupSpawn.hold('ai', 'blocker', nil, ops)
+    SupSpawn.hold('ai', 'dead', order, ops)
+    done = {}
+    SupSpawn.resume(ops)
+    expect(table.concat(done, ', '), 'wave', 'ordered once, the living attackers only')
+    expect(SupSpawn.is_posted('blocker', ops), true, 'placed')
+    expect(SupSpawn.is_posted('wave', ops), false, 'attacking')
+    expect(SupSpawn.is_posted('other', ops), false, 'not ours')
+  end)
+  SupSpawn.holding = before
+  if not ok then error(err, 0) end
+end)
+
+case('events_r7_a_new_enemy_squad_is_locked_and_ordered_again_once_it_has_settled', function()
+  local done, waiting = held(true, true)
+  expect(table.concat(done, ', '), 'lock g, order g', 'at once')
+  expect(table.getn(waiting), 1, 'one more time')
+  expect(waiting[1].seconds, 3, 'seconds')
+  waiting[1].act()
+  expect(table.concat(done, ', '), 'lock g, order g, lock g, order g', 'again')
+end)
+
+case('events_r7_a_squad_without_orders_is_only_locked_and_a_dead_one_left_alone', function()
+  local done, waiting = held(false, true)
+  waiting[1].act()
+  expect(table.concat(done, ', '), 'lock g, lock g', 'locks')
+  done, waiting = held(true, false)
+  waiting[1].act()
+  expect(table.concat(done, ', '), '', 'nothing left to hold')
+end)
+
+case('r10_squads_of_one_spawn_are_the_spacing_apart', function()
+  local offsets = SupSpawn.offsets(5, 8)
+  expect(table.getn(offsets), 5, 'count')
+  for first = 1, 5 do
+    for other = first + 1, 5 do
+      if gap(offsets[first], offsets[other]) < 8 then error('squads ' .. first .. ' and ' .. other .. ' are closer') end
+    end
+  end
+end)
+
+case('r10_a_spot_near_a_start_is_moved_straight_away_from_it', function()
+  local starts = { { x = 0, z = 0 }, { x = 300, z = 0 } }
+  local moved = SupSpawn.clear_of_starts({ x = 30, z = 40 }, starts, 100)
+  expect(math.floor(moved.x + 0.5), 60, 'x')
+  expect(math.floor(moved.z + 0.5), 80, 'z')
+  local stays = SupSpawn.clear_of_starts({ x = 150, z = 5 }, starts, 100)
+  expect(stays.x, 150, 'far x')
+  expect(stays.z, 5, 'far z')
+  expect(gap(SupSpawn.clear_of_starts({ x = 0, z = 0 }, starts, 100), starts[1]), 100, 'on the start itself')
+end)

@@ -1,0 +1,52 @@
+-- mode/features R5, R17, R18: the feature registry. Run in a match after the config files and the mode files.
+local function case(name, body)
+  local ok, err = pcall(body)
+  if ok then print('SUPT PASS ' .. name) else print('SUPT FAIL ' .. name .. ': ' .. tostring(err)) end
+end
+local function expect(got, wanted, what)
+  if got ~= wanted then error(what .. ' = ' .. tostring(got) .. ', wanted ' .. tostring(wanted)) end
+end
+local started
+local function feature(name, rank, refuses)
+  return { name = name, schema = { on = 'bool' },
+    start = function() table.insert(started, name); return not refuses end,
+    rows = function() return { { kind = 'message', rank = rank, label = name } } end }
+end
+local function registry(...)
+  started = {}
+  local made = SupRegistry.new()
+  for _, one in ipairs({ ... }) do made.add(one) end
+  return made
+end
+local function labels(rows)
+  local names = {}
+  for _, row in ipairs(rows) do table.insert(names, row.label) end
+  return table.concat(names, ' ')
+end
+
+case('r5_a_feature_that_is_off_is_not_started_and_has_no_row', function()
+  local made = registry(feature('a', 1), feature('b', 2))
+  made.start({ a = { on = true }, b = { on = false } })
+  expect(table.concat(started, ' '), 'a', 'started')
+  expect(labels(made.rows(0)), 'a', 'rows')
+end)
+
+case('r5_a_feature_without_a_switch_always_starts_and_can_stop_the_rest', function()
+  local made = registry(feature('victory', 1, true), feature('b', 2))
+  expect(made.start({ victory = {}, b = { on = true } }), false, 'start')
+  expect(table.concat(started, ' '), 'victory', 'started')
+  expect(labels(made.rows(0)), '', 'rows')
+end)
+
+case('r18_rows_come_lowest_rank_first_and_equal_ranks_keep_their_order', function()
+  local made = registry(feature('late', 30), feature('first', 10), feature('second', 10))
+  made.start({ late = { on = true }, first = { on = true }, second = { on = true } })
+  expect(labels(made.rows(0)), 'first second late', 'rows')
+end)
+
+case('r17_the_shipped_features_are_registered_in_start_order', function()
+  local schemas = SupFeatures.schemas()
+  for _, name in ipairs({ 'victory', 'ai_boost', 'tech', 'momentum', 'waves', 'events', 'spawn', 'display' }) do
+    if not schemas[name] then error('no schema for ' .. name) end
+  end
+end)

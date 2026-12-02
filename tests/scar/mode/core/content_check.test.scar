@@ -1,0 +1,90 @@
+-- mode/features R3, R22: event list and catalog checks. Run in a match after the config files and the mode files.
+local function case(name, body)
+  local ok, err = pcall(body)
+  if ok then print('SUPT PASS ' .. name) else print('SUPT FAIL ' .. name .. ': ' .. tostring(err)) end
+end
+local function expect(got, wanted, what)
+  if got ~= wanted then error(what .. ' = ' .. tostring(got) .. ', wanted ' .. tostring(wanted)) end
+end
+local function sample()
+  return {
+    events = {
+      ritual = { title = 'Ritual', hint = 'Kill them', trigger = { at = 10, every = 50 }, spot = 'open_point',
+        blocker = 'guards', limit = 30, reward = 'coin', penalty = 'beast' },
+      raid = { title = 'Raid', trigger = { captured = 'victory', delay = 5, cooldown = 60 }, spot = 'entry',
+        strike = 'beast' },
+    },
+    catalog = {
+      blockers = { guards = { squads = { 'sbps\\a' }, count = 2 }, wall = { building = 'ebps\\w' } },
+      specials = { beast = { squads = { 'sbps\\b' }, count = 1 }, shells = { ability = 'ability\\s' } },
+      rewards = { coin = { pay = 500 }, mend = { heal = 1 } },
+      wave_roster = { { 'guards', 'beast' } },
+    },
+  }
+end
+local function known() return true end
+local function check(content, allow, exists)
+  return SupContent.check(content.events, content.catalog, allow or { 'ritual', 'raid' }, exists or known)
+end
+local function refused(content, part, allow, exists)
+  local why = check(content, allow, exists)
+  if not why then error('accepted, wanted a message naming ' .. part) end
+  if not string.find(why, part, 1, true) then error('message "' .. why .. '" does not name ' .. part) end
+end
+local function broken(part, damage)
+  local content = sample()
+  damage(content)
+  refused(content, part)
+end
+
+case('r3_a_sound_list_passes', function() expect(check(sample()), nil, 'why') end)
+
+case('r3_an_event_has_exactly_one_of_blocker_and_strike', function()
+  broken('events.ritual', function(c) c.events.ritual.strike = 'beast' end)
+  broken('events.raid', function(c) c.events.raid.strike = nil end)
+end)
+
+case('r3_a_missing_entry_is_refused', function()
+  broken('nothing', function(c) c.events.ritual.reward = 'nothing' end)
+  broken('nothing', function(c) c.events.raid.strike = 'nothing' end)
+  broken('nothing', function(c) c.catalog.wave_roster = { { 'nothing' } } end)
+  refused(sample(), 'ghost', { 'ghost' })
+end)
+
+case('r3_a_blocker_needs_a_point_spot_and_a_limit', function()
+  broken('events.ritual', function(c) c.events.ritual.spot = 'entry' end)
+  broken('events.ritual', function(c) c.events.ritual.limit = 0 end)
+  broken('events.ritual', function(c) c.events.ritual.spot = 'moon' end)
+end)
+
+case('r3_a_bad_trigger_is_refused', function()
+  broken('events.ritual', function(c) c.events.ritual.trigger = {} end)
+  broken('events.ritual', function(c) c.events.ritual.trigger = { at = 5, every = 0 } end)
+  broken('events.raid', function(c) c.events.raid.trigger = { captured = 'moon', delay = 0, cooldown = 1 } end)
+end)
+
+case('r3_a_catalog_entry_has_one_kind_that_fits_its_section', function()
+  broken('blockers.guards', function(c) c.catalog.blockers.guards.pay = 1 end)
+  broken('blockers.wall', function(c) c.catalog.blockers.wall = { heal = 1 } end)
+  broken('specials.shells', function(c) c.catalog.specials.shells = { building = 'ebps\\w' } end)
+  broken('rewards.coin', function(c) c.catalog.rewards.coin = {} end)
+  broken('specials.beast', function(c) c.catalog.specials.beast.count = 0 end)
+end)
+
+case('r22_a_path_the_game_does_not_have_is_named', function()
+  refused(sample(), 'ebps\\w', nil, function(path) return path ~= 'ebps\\w' end)
+end)
+
+case('r22_the_shipped_content_is_found_in_the_game', function()
+  local allow = SupConfig.events.allow
+  expect(SupContent.check(SupEventList, SupCatalog, allow, SupContent.in_game), nil, 'why')
+  expect(SupContent.in_game('sbps\\pvp\\race_ork\\troops\\no_such_squad'), false, 'wrong path')
+end)
+
+case('r4_the_three_older_events_keep_their_times', function()
+  local wanted = { cult_ritual = 720, flank = 1200, bombardment = 1680 }
+  for name, at in pairs(wanted) do
+    expect(SupEventList[name].trigger.at, at, name .. ' at')
+    expect(SupEventList[name].trigger.every, 1440, name .. ' every')
+  end
+end)

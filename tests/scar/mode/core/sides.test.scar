@@ -1,0 +1,32 @@
+-- mode/sides, with made-up players. Run in a match after sides.scar.
+local function case(name, body)
+  local ok, err = pcall(body)
+  if ok then print('SUPT PASS ' .. name) else print('SUPT FAIL ' .. name .. ': ' .. tostring(err)) end
+end
+local function expect(got, wanted, what)
+  if got ~= wanted then error(what .. ' = ' .. tostring(got) .. ', wanted ' .. tostring(wanted)) end
+end
+-- players: { { name, team, human }, ... }; the engine functions are put back afterwards.
+local function with_players(players, body)
+  local count, at, human, team = World_GetPlayerCount, World_GetPlayerAt, Misc_IsHumanPlayer, Player_GetTeam
+  World_GetPlayerCount = function() return table.getn(players) end
+  World_GetPlayerAt = function(i) return players[i] end
+  Misc_IsHumanPlayer = function(p) return p[3] end
+  Player_GetTeam = function(p) return p[2] end
+  local ok, err = pcall(body)
+  World_GetPlayerCount, World_GetPlayerAt, Misc_IsHumanPlayer, Player_GetTeam = count, at, human, team
+  if not ok then error(err, 0) end
+end
+
+local me, ally, foe = { 'me', 0, true }, { 'ally', 0, false }, { 'foe', 1, false }
+
+case('r1_a_computer_ally_listed_first_is_not_the_enemy', function()
+  with_players({ me, ally, foe }, function()
+    local enemies = SupSides.enemies()
+    expect(table.getn(enemies), 1, 'enemies')
+    expect(enemies[1][1], 'foe', 'first enemy')
+    expect(SupSides.is_enemy(ally), false, 'ally')
+    expect(SupSides.is_enemy(me), false, 'human')
+    expect(SupSides.is_enemy(foe), true, 'foe')
+  end)
+end)

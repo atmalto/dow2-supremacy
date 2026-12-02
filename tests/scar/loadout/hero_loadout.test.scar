@@ -1,0 +1,154 @@
+-- loadout/hero-loadout, with made-up squad calls. Run in a match after scar/loadout/hero_loadout.scar.
+local function case(name, body)
+  local ok, err = pcall(body)
+  if ok then print('SUPT PASS ' .. name) else print('SUPT FAIL ' .. name .. ': ' .. tostring(err)) end
+end
+local function expect(got, wanted, what)
+  if got ~= wanted then error(what .. ' = ' .. tostring(got) .. ', wanted ' .. tostring(wanted)) end
+end
+local function fake(refuse)
+  local calls, lines = {}, {}
+  local ops = {
+    find_commander = function(player) if player ~= 'nobody' then return 'commander of ' .. player end end,
+    can_equip = function(_, item) return item ~= refuse end,
+    equip = function(squad, item) calls[#calls + 1] = squad .. ':' .. item end,
+    log = function(text) lines[#lines + 1] = text end,
+  }
+  return ops, calls, lines
+end
+local record = { sbp = 'x', wargear = { commander_accessory = 'g', accessory_1 = 'd', accessory_2 = '', armor = 'c',
+  weapon_2 = 'b', weapon_1 = 'a' } }
+
+case('r1_r2_r3_filled_slots_go_on_the_commander_in_a_fixed_order', function()
+  local ops, calls = fake()
+  local report = SupLoadout.apply('p1', record, ops)
+  expect(table.concat(calls, ' '), 'commander of p1:a commander of p1:b commander of p1:c commander of p1:d commander of p1:g', 'calls')
+  expect(#report.equipped, 5, 'equipped')
+end)
+
+case('r4_a_refused_item_is_reported_and_the_rest_applied', function()
+  local ops, calls = fake('c')
+  local report = SupLoadout.apply('p1', record, ops)
+  expect(#calls, 4, 'calls')
+  expect(table.concat(report.refused, ' '), 'c', 'refused')
+end)
+
+case('r5_an_empty_record_changes_nothing', function()
+  local ops, calls = fake()
+  expect(SupLoadout.apply('p1', {}, ops).reason, 'no wargear', 'reason')
+  expect(SupLoadout.apply('p1', { wargear = { armor = '' } }, ops).reason, 'no wargear', 'reason for empty slots')
+  expect(#calls, 0, 'calls')
+end)
+
+case('r5_a_player_without_commander_changes_nothing', function()
+  local ops, calls = fake()
+  expect(SupLoadout.apply('nobody', record, ops).reason, 'no commander', 'reason')
+  expect(#calls, 0, 'calls')
+end)
+
+case('r7_the_stand_in_is_the_record_of_the_commanders_race', function()
+  local ops, calls = fake()
+  ops.commander_blueprint = function() return 'sbps\\pvp\\race_ork\\heroes\\ork_warboss' end
+  local set = { race_eldar = { wargear = { armor = 'eld' } }, race_ork = { wargear = { armor = 'ork' } } }
+  SupLoadout.apply_stand_in('p1', set, ops)
+  expect(table.concat(calls, ' '), 'commander of p1:ork', 'calls')
+end)
+
+case('r7_a_race_without_record_changes_nothing', function()
+  local ops, calls = fake()
+  ops.commander_blueprint = function() return 'sbps\\pvp\\race_ork\\heroes\\ork_warboss' end
+  expect(SupLoadout.apply_stand_in('p1', {}, ops).reason, 'no record for race_ork', 'reason')
+  expect(SupLoadout.apply_stand_in('nobody', {}, ops).reason, 'no commander', 'reason without commander')
+  expect(#calls, 0, 'calls')
+end)
+
+case('r7_each_player_slot_gets_the_record_of_its_own_race', function()
+  local ops, calls = fake()
+  local races = { ['commander of p1'] = 'race_ork', ['commander of p2'] = 'race_eldar', ['commander of p3'] = 'race_ork' }
+  ops.commander_blueprint = function(commander) return 'sbps\\pvp\\' .. races[commander] .. '\\heroes\\x' end
+  local set = { race_eldar = { wargear = { armor = 'eld' } }, race_ork = { wargear = { armor = 'ork' } } }
+  for _, player in ipairs({ 'p1', 'p2', 'p3' }) do SupLoadout.apply_stand_in(player, set, ops) end
+  expect(table.concat(calls, ' '), 'commander of p1:ork commander of p2:eld commander of p3:ork', 'calls')
+end)
+
+case('r8_one_human_gets_the_stand_in_and_more_than_one_gets_nothing', function()
+  local ops, calls = fake()
+  ops.commander_blueprint = function() return 'sbps\\pvp\\race_ork\\heroes\\ork_warboss' end
+  local set = { race_ork = { wargear = { armor = 'ork' } } }
+  ops.human_players = function() return { 'me' } end
+  SupLoadout.apply_to_humans(set, ops)
+  expect(table.concat(calls, ' '), 'commander of me:ork', 'calls')
+  ops.human_players = function() return { 'me', 'friend' } end
+  expect(SupLoadout.apply_to_humans(set, ops).reason, '2 human players', 'reason')
+  expect(#calls, 1, 'no further calls')
+end)
+
+case('r9_every_player_gets_what_is_returned_for_that_player_in_order', function()
+  local ops, calls = fake()
+  ops.all_players = function() return { 'me', 'friend' } end
+  local worn = { me = 'ork', friend = 'eld' }
+  ops.last_stand_data = function(player) return { sbp = 'x', wargear = { armor = worn[player] } } end
+  expect(SupLoadout.apply_as_spawned({}, ops), 0, 'players waiting')
+  expect(table.concat(calls, ' '), 'commander of me:ork commander of friend:eld', 'calls')
+end)
+
+case('r9_a_player_without_a_hero_in_the_answer_is_left_alone_and_the_rest_applied', function()
+  local ops, calls = fake()
+  ops.all_players = function() return { 'ai', 'me' } end
+  ops.last_stand_data = function(player)
+    if player == 'ai' then return {} end
+    return { sbp = 'x', wargear = { armor = 'ork' } }
+  end
+  local ops_lines = {}
+  ops.log = function(text) ops_lines[#ops_lines + 1] = text end
+  expect(SupLoadout.apply_as_spawned({}, ops), 0, 'players waiting')
+  expect(ops_lines[1], 'SUP_LOADOUT nothing done: no Last Stand hero', 'reason')
+  expect(table.concat(calls, ' '), 'commander of me:ork', 'calls')
+end)
+
+case('r10_a_hero_not_there_yet_is_equipped_once_when_it_appears', function()
+  local ops, calls = fake()
+  local spawned, asked = false, 0
+  ops.all_players = function() return { 'me' } end
+  ops.find_commander = function(player) if spawned then return 'commander of ' .. player end end
+  ops.last_stand_data = function() asked = asked + 1; return { sbp = 'x', wargear = { armor = 'ork' } } end
+  local state = {}
+  expect(SupLoadout.apply_as_spawned(state, ops), 1, 'waiting before the spawn')
+  expect(#calls, 0, 'nothing equipped before the spawn')
+  spawned = true
+  expect(SupLoadout.apply_as_spawned(state, ops), 0, 'waiting after the spawn')
+  SupLoadout.apply_as_spawned(state, ops)
+  expect(table.concat(calls, ' '), 'commander of me:ork', 'equipped once')
+  expect(asked, 1, 'asked once')
+end)
+
+case('r6_outcomes_are_printed', function()
+  local ops, _, lines = fake('c')
+  SupLoadout.apply('p1', record, ops)
+  expect(lines[1], 'SUP_LOADOUT equipped a', 'first line')
+  expect(lines[3], 'SUP_LOADOUT refused c', 'refusal line')
+end)
+
+case('r2_a_last_stand_hero_blueprint_is_a_commander', function()
+  local is = SupLoadout.is_commander_blueprint
+  expect(is('sbps\\core\\race_marine\\survive\\tactical_marine_hero'), true, 'Last Stand hero')
+  expect(is('sbps\\pvp\\race_marine\\heroes\\sm_force_commander'), true, 'skirmish hero')
+  expect(is('sbps\\core\\race_marine\\survive\\apothecary_boss'), false, 'other survive squad')
+  expect(is('sbps\\pvp\\race_marine\\troops\\sm_scout_marine'), false, 'troops')
+end)
+
+case('r2_the_squad_the_record_names_is_a_commander', function()
+  local is = SupLoadout.is_commander_blueprint
+  local warlock = 'sbps\\core\\race_eldar\\warlock'
+  expect(is(warlock, warlock), true, 'the record names it')
+  expect(is(warlock), false, 'without a record')
+  expect(is('sbps\\core\\race_eldar\\guardian', warlock), false, 'another squad')
+end)
+
+case('r2_the_commander_is_looked_for_with_the_records_squad', function()
+  local ops = fake()
+  local asked
+  ops.find_commander = function(_, sbp) asked = sbp end
+  SupLoadout.apply('p1', { sbp = 'modded', wargear = { armor = 'a' } }, ops)
+  expect(asked, 'modded', 'squad asked for')
+end)

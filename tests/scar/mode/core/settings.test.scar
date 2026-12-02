@@ -1,0 +1,110 @@
+-- mode/features R1-R4: merging and checking the settings. Run in a match after the config files and the mode files.
+local function case(name, body)
+  local ok, err = pcall(body)
+  if ok then print('SUPT PASS ' .. name) else print('SUPT FAIL ' .. name .. ': ' .. tostring(err)) end
+end
+local function expect(got, wanted, what)
+  if got ~= wanted then error(what .. ' = ' .. tostring(got) .. ', wanted ' .. tostring(wanted)) end
+end
+local schemas = {
+  victory = { countdown = 'positive', limit = 'positive' },
+  waves = { on = 'bool', intensity = 'intensity', first = 'positive', max_alive = 'positive' },
+  events = { on = 'bool', intensity = 'intensity', allow = 'list', every_scale = 'positive', count_extra = 'integer' },
+}
+local function sample()
+  local host = {
+    victory = { countdown = 120, limit = 2400 },
+    waves = { on = true, intensity = 'normal' },
+    events = { on = true, intensity = 'high', allow = { 'a' } },
+  }
+  local tuning = {
+    intensity = {
+      waves = { low = { first = 420, max_alive = 8 }, normal = { first = 300, max_alive = 12 },
+        high = { first = 240, max_alive = 16 } },
+      events = { low = { every_scale = 1.5, count_extra = -1 }, normal = { every_scale = 1, count_extra = 0 },
+        high = { every_scale = 0.75, count_extra = 1 } },
+    },
+    maps = { ['Some_Map'] = { waves = { first = 500 }, victory = { limit = 3000 } } },
+  }
+  return { host = host, tuning = tuning }
+end
+local function resolve(files, map) return SupSettings.resolve(files, map or 'other', schemas) end
+local function refused(files, map, part)
+  local settings, why = resolve(files, map)
+  expect(settings, nil, 'settings')
+  if not string.find(why, part, 1, true) then error('message "' .. why .. '" does not name ' .. part) end
+end
+
+case('r1_the_intensity_picks_the_numbers', function()
+  local settings = resolve(sample())
+  expect(settings.waves.first, 300, 'waves.first')
+  expect(settings.events.every_scale, 0.75, 'events.every_scale')
+  expect(settings.events.count_extra, 1, 'events.count_extra')
+  expect(settings.events.allow[1], 'a', 'allow')
+end)
+
+case('r2_a_map_entry_wins_and_ignores_letter_case', function()
+  local files = sample()
+  local settings = resolve(files, 'SOME_MAP')
+  expect(settings.waves.first, 500, 'waves.first')
+  expect(settings.victory.limit, 3000, 'victory.limit')
+  expect(resolve(files).waves.first, 300, 'other map')
+end)
+
+case('r2_a_map_can_switch_a_feature_off_or_change_its_intensity', function()
+  local files = sample()
+  files.tuning.maps['Some_Map'] = { waves = { intensity = 'low' }, events = { on = false } }
+  local settings = resolve(files, 'Some_Map')
+  expect(settings.waves.first, 420, 'waves.first')
+  expect(settings.events.on, false, 'events.on')
+end)
+
+case('r1_the_host_file_takes_only_its_own_fields', function()
+  local files = sample()
+  files.host.waves.first = 10
+  refused(files, nil, 'waves.first')
+end)
+
+case('r3_unknown_names_are_refused', function()
+  local files = sample()
+  files.host.wave = { on = true }
+  refused(files, nil, 'wave')
+  files = sample()
+  files.tuning.maps['Some_Map'].victory.limt = 5
+  refused(files, 'Some_Map', 'victory.limt')
+end)
+
+case('r3_wrong_types_and_bad_numbers_are_refused', function()
+  for _, bad in ipairs({ { 'victory', 'countdown', 0 }, { 'victory', 'limit', '40' }, { 'waves', 'on', 1 },
+    { 'waves', 'intensity', 'extreme' }, { 'events', 'allow', 'a' } }) do
+    local files = sample()
+    files.host[bad[1]][bad[2]] = bad[3]
+    refused(files, nil, bad[1] .. '.' .. bad[2])
+  end
+end)
+
+case('r3_a_missing_number_is_refused', function()
+  local files = sample()
+  files.tuning.intensity.waves.normal.first = nil
+  refused(files, nil, 'waves.first')
+end)
+
+case('r3_the_given_tables_are_not_changed', function()
+  local files = sample()
+  resolve(files, 'Some_Map')
+  expect(files.host.victory.limit, 2400, 'host limit')
+  expect(files.host.waves.first, nil, 'host waves.first')
+end)
+
+case('r4_normal_equals_todays_values', function()
+  local settings, why = SupSettings.resolve({ host = SupConfig, tuning = SupTuning }, 'sup_test1', SupFeatures.schemas())
+  if not settings then error(why) end
+  local wanted = { victory = { countdown = 120, limit = 2400 }, tech = { tier2_at = 600, tier3_at = 1200 },
+    ai_boost = { requisition = 500, power = 100, popcap = 30, aggression = 1 }, momentum = { kills = 20, pause = 150 },
+    waves = { first = 300, every = 180, squads = 3, growth = 1, per_human = 1, max_alive = 12 },
+    events = { every_scale = 1, count_extra = 0 }, spawn = { clear_of_start = 90, spacing = 8, stagger = 2, flank_offset = 60 },
+    display = { announce = 1, scoreboard = 1 } }
+  for block, fields in pairs(wanted) do
+    for field, value in pairs(fields) do expect(settings[block][field], value, block .. '.' .. field) end
+  end
+end)

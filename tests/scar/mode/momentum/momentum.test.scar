@@ -1,0 +1,90 @@
+-- Momentum (specs/mode/extras R4-R7, mode/features R21). Run in a match after the mode files.
+local function case(name, body)
+  local ok, err = pcall(body)
+  if ok then print('SUPT PASS ' .. name) else print('SUPT FAIL ' .. name .. ': ' .. tostring(err)) end
+end
+local function expect(got, wanted, what)
+  if got ~= wanted then error(what .. ' = ' .. tostring(got) .. ', wanted ' .. tostring(wanted)) end
+end
+local function fake()
+  local game = { now = 100, done = {}, lines = {} }
+  local function did(text) game.done[#game.done + 1] = text end
+  game.ops = {
+    is_ai_squad = function(squad) return squad == 'ai' end,
+    retreat_ai = function() did('retreat') end,
+    switch_ai = function(on) did(on and 'ai on' or 'ai off') end,
+    time = function() return game.now end,
+    every_second = function(step) game.tick = step end,
+    resume = function() did('orders again') end,
+    on_squad_killed = function(handler) game.kill = handler end,
+    log = function(text) game.lines[#game.lines + 1] = text end,
+  }
+  game.calls = function()
+    local text = table.concat(game.done, ', ')
+    game.done = {}
+    return text
+  end
+  game.at = function(second) game.now = 100 + second; game.tick() end
+  return game
+end
+
+case('r4_only_ai_deaths_drain_the_bar', function()
+  local game = fake()
+  SupMomentumMatch.start({ kills = 3, pause = 30 }, game.ops)
+  game.kill('mine'); game.kill('ai')
+  expect(SupMomentumMatch.state.left, 2, 'left')
+end)
+
+case('r5_r7_an_empty_bar_stops_the_ai_for_the_pause_then_refills', function()
+  local game = fake()
+  SupMomentumMatch.start({ kills = 2, pause = 30 }, game.ops)
+  game.kill('ai'); game.kill('ai')
+  expect(game.calls(), 'retreat, ai off', 'break')
+  game.kill('ai'); game.at(29)
+  expect(game.calls(), '', 'during the pause')
+  game.at(30)
+  expect(game.calls(), 'ai on, orders again', 'after the pause')
+  expect(SupMomentumMatch.state.left, 2, 'full again')
+  expect(table.concat(game.lines, ' | '), 'SUP_MOMENTUM broken | SUP_MOMENTUM resumed', 'lines')
+end)
+
+case('r21_the_row_is_a_bar_with_the_kills_left_or_the_return', function()
+  local game = fake()
+  SupMomentumMatch.start({ kills = 2, pause = 30 }, game.ops)
+  game.kill('ai')
+  local row = SupMomentumMatch.rows(100)[1]
+  expect(row.kind .. ' ' .. row.rank .. ' ' .. row.value .. '/' .. row.max, 'bar 30 1/2', 'row')
+  expect(row.detail, '1 kills until they retreat', 'detail')
+  game.kill('ai')
+  row = SupMomentumMatch.rows(110)[1]
+  expect(row.value, 0, 'value')
+  expect(row.detail, 'Enemy back in 20 s', 'detail withdrawn')
+end)
+
+case('r4_a_death_without_an_ai_owner_is_not_an_ai_death', function()
+  local owner_of, is_enemy, owns = Util_GetPlayerOwner, SupSides.is_enemy, World_OwnsSquad
+  World_OwnsSquad = World_OwnsSquad or function() return false end
+  Util_GetPlayerOwner = function(squad) if squad == 'neutral' then return nil end return squad end
+  SupSides.is_enemy = function(owner) return owner == 'ai' end
+  local ok, err = pcall(function()
+    local is_ai_squad = SupMomentumMatch.game_ops.is_ai_squad
+    expect(is_ai_squad(nil), false, 'no squad')
+    expect(is_ai_squad('neutral'), false, 'world owned')
+    expect(is_ai_squad('human'), false, 'human')
+    expect(is_ai_squad('ally'), false, 'computer ally')
+    expect(is_ai_squad('ai'), true, 'ai')
+  end)
+  Util_GetPlayerOwner, SupSides.is_enemy, World_OwnsSquad = owner_of, is_enemy, owns
+  if not ok then error(err, 0) end
+end)
+
+case('r4_deaths_while_the_mission_closes_are_ignored', function()
+  local owns, owner_of = World_OwnsSquad, Util_GetPlayerOwner
+  World_OwnsSquad = nil
+  Util_GetPlayerOwner = function() error('asked for an owner during the shutdown') end
+  local ok, err = pcall(function()
+    expect(SupMomentumMatch.game_ops.is_ai_squad('ai'), false, 'during shutdown')
+  end)
+  World_OwnsSquad, Util_GetPlayerOwner = owns, owner_of
+  if not ok then error(err, 0) end
+end)

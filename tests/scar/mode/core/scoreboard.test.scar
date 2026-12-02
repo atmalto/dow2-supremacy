@@ -1,0 +1,37 @@
+-- mode/scoreboard, with a made-up game. Run in a match after scoreboard.scar.
+local function case(name, body)
+  local ok, err = pcall(body)
+  if ok then print('SUPT PASS ' .. name) else print('SUPT FAIL ' .. name .. ': ' .. tostring(err)) end
+end
+local function expect(got, wanted, what)
+  if got ~= wanted then error(what .. ' = ' .. tostring(got) .. ', wanted ' .. tostring(wanted)) end
+end
+local function fake()
+  local game = { state = { mine = 0, theirs = 0 }, panel = {} }
+  game.ops = {
+    every_second = function(step) game.tick = step end,
+    read = function() return game.state end,
+    show = function(mine, theirs) table.insert(game.panel, mine .. '/' .. theirs) end,
+  }
+  return game
+end
+
+case('r1_the_panel_numbers_are_the_points_each_side_holds', function()
+  local game = fake()
+  SupScoreboard.start({ scoreboard = 1 }, game.ops)
+  game.state.mine, game.state.theirs = 1, 2; game.tick()
+  expect(table.concat(game.panel, ' '), '1/2', 'panel')
+end)
+
+case('r2_the_panel_is_written_only_on_a_change', function()
+  local game = fake()
+  SupScoreboard.start({ scoreboard = 1 }, game.ops)
+  game.tick(); game.tick(); game.state.mine = 1; game.tick()
+  expect(table.concat(game.panel, ' '), '0/0 1/0', 'panel')
+end)
+
+case('r3_zero_leaves_the_panel_alone', function()
+  local game = fake()
+  SupScoreboard.start({ scoreboard = 0 }, game.ops)
+  expect(game.tick, nil, 'tick')
+end)
