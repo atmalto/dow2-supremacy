@@ -1,0 +1,93 @@
+-- Feeds the victory rules (vp_rules.scar) from a running match and ends it (spec mode/vp-hold R10-R12). Load after
+-- features.scar and vp_rules.scar.
+SupVpMatch = {}
+
+local function each_player(visit)
+  for index = 1, World_GetPlayerCount() do visit(World_GetPlayerAt(index)) end
+end
+
+local function first_player(wanted_human)
+  local found
+  each_player(function(player)
+    if not found and Misc_IsHumanPlayer(player) == wanted_human then found = player end
+  end)
+  return found
+end
+
+local game = {
+  victory_points = function()
+    local points = {}
+    for index = 0, World_GetNumEntities() - 1 do
+      local entity = World_GetEntity(index)
+      if Entity_IsVictoryPoint(entity) then points[#points + 1] = entity end
+    end
+    return points
+  end,
+  held_by_humans = function(point)
+    local held = false
+    each_player(function(player)
+      if Misc_IsHumanPlayer(player) and Entity_IsStrategicPointCapturedBy(point, player) then held = true end
+    end)
+    return held
+  end,
+  time = function() return World_GetGameTime() end,
+  every_second = function(step)
+    SupVpMatch_Tick = step
+    Rule_AddInterval(SupVpMatch_Tick, 1)
+  end,
+  stop = function() Rule_Remove(SupVpMatch_Tick) end,
+  give_match = function(to)
+    World_SetTeamWin(first_player(to == 'humans'), 'vpticker')
+    World_SetGameOver()
+  end,
+  stop_stock_ticker = function()
+    -- Without the victory-point choice the function does not exist, and Rule_Exists raises on nil.
+    if WinCondition_VPHeartbeat and Rule_Exists(WinCondition_VPHeartbeat) then Rule_Remove(WinCondition_VPHeartbeat) end
+  end,
+  log = print,
+  -- Globals live as long as the match.
+  already_running = function() return SupVpMatch_Running == true end,
+  mark_running = function() SupVpMatch_Running = true end,
+}
+
+SupVpMatch.game_ops = game
+
+-- settings: see SupVp.new. Returns the match record, or nil when the map cannot carry the mode.
+function SupVpMatch.start(settings, ops)
+  ops = ops or game
+  if ops.already_running and ops.already_running() then
+    ops.log('SUP_MODE already running')
+    return nil
+  end
+  local points = ops.victory_points()
+  if #points ~= 3 then
+    ops.log('SUP_MODE not started: ' .. #points .. ' victory points, 3 needed')
+    return nil
+  end
+
+  if ops.stop_stock_ticker then ops.stop_stock_ticker() end
+  local match = SupVp.new(settings)
+  match.log = ops.log
+  local started_at = ops.time()
+  -- Read by the score panel (spec mode/scoreboard).
+  SupVpMatch.current, SupVpMatch.started_at = match, started_at
+  ops.every_second(function()
+    local held = {}
+    for index, point in ipairs(points) do held[index] = ops.held_by_humans(point) end
+    local verdict = SupVp.step(match, ops.time() - started_at, held)
+    if verdict then
+      ops.stop()
+      ops.give_match(verdict == 'win' and 'humans' or 'ai')
+    end
+  end)
+  if ops.mark_running then ops.mark_running() end
+  ops.log('SUP_MODE started')
+  return match
+end
+
+SupFeatures.add({
+  name = 'victory',
+  schema = { countdown = 'positive', limit = 'positive' },
+  -- A map without 3 victory points, or a second start, stops the whole mode.
+  start = function(settings) return SupVpMatch.start(settings.victory) ~= nil end,
+})

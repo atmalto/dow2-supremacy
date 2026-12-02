@@ -1,0 +1,55 @@
+-- The mode's features: each registers its name, setting schema, start and status rows (specs/mode/features R5,
+-- R17). Load before any feature.
+SupRegistry = {}
+
+function SupRegistry.new()
+  local features, running, schemas = {}, {}, {}
+  local registry = {}
+
+  -- A block of settings that belongs to no feature.
+  function registry.add_block(name, schema)
+    schemas[name] = schema
+  end
+
+  -- feature: { name, schema, start(settings), rows(now)? }. Features start in the order they were added.
+  function registry.add(feature)
+    table.insert(features, feature)
+    schemas[feature.name] = feature.schema
+  end
+
+  function registry.schemas()
+    return schemas
+  end
+
+  -- Starts every feature that is not switched off. A start that returns false stops the mode.
+  function registry.start(settings)
+    running = {}
+    for _, feature in ipairs(features) do
+      if (settings[feature.name] or {}).on ~= false then
+        if feature.start(settings) == false then return false end
+        table.insert(running, feature)
+      end
+    end
+    return true
+  end
+
+  -- The status rows of the running features, lowest rank first, equal ranks in the order sent (R18).
+  function registry.rows(now)
+    local rows = {}
+    for _, feature in ipairs(running) do
+      for _, row in ipairs(feature.rows and feature.rows(now) or {}) do
+        local at = table.getn(rows) + 1
+        while at > 1 and rows[at - 1].rank > row.rank do at = at - 1 end
+        table.insert(rows, at, row)
+      end
+    end
+    return rows
+  end
+
+  return registry
+end
+
+SupFeatures = SupRegistry.new()
+SupFeatures.add_block('spawn',
+  { clear_of_start = 'number', spacing = 'positive', stagger = 'number', flank_offset = 'positive' })
+SupFeatures.add_block('display', { announce = 'number', scoreboard = 'number' })

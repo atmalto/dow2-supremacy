@@ -1,0 +1,27 @@
+-- Starts the mode in the running match with the settings for its map. Run after the config files and every mode
+-- file (the list is in tools/mode/build_map_scar.js).
+local settings, why = SupSettings.resolve({ host = SupConfig, tuning = SupTuning }, Stats_GetScenarioName(),
+  SupFeatures.schemas())
+if settings then
+  why = SupContent.check(SupEventList, SupCatalog, settings.events.allow, SupContent.in_game)
+end
+if why then
+  print('SUP_MODE not started: ' .. why)
+else
+  settings.event_list, settings.catalog = SupEventList, SupCatalog
+  SupSpawn.tuning = settings.spawn
+  local on = {}
+  for _, name in ipairs({ 'tech', 'ai_boost', 'momentum', 'waves', 'events' }) do
+    if settings[name].on then table.insert(on, name) end
+  end
+  print('SUP_MODE settings countdown=' .. settings.victory.countdown .. ' limit=' .. settings.victory.limit
+    .. ' on=' .. table.concat(on, ','))
+  local say = SupAnnounce.new({ announce = settings.display.announce, event_list = SupEventList })
+  for _, feature in ipairs({ SupVpMatch, SupAiBoost, SupTechMatch, SupMomentumMatch, SupWavesMatch, SupEventsMatch }) do
+    feature.game_ops.log = say
+  end
+  if SupFeatures.start(settings) then
+    SupScoreboard.start(settings.display)
+    SupHud.start()
+  end
+end

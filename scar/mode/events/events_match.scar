@@ -1,0 +1,204 @@
+-- Runs the events in a match: triggers, spots, locked points and their rows (specs/mode/features R7-R15, R21).
+-- Load after features.scar, spawn.scar, triggers.scar, lock.scar and actions.scar.
+SupEventsMatch = {}
+
+local point_kinds = { 'victory', 'requisition' }
+local strike_shown_for = 10
+
+local function each_human(visit)
+  for i = 1, World_GetPlayerCount() do
+    local player = World_GetPlayerAt(i)
+    if Misc_IsHumanPlayer(player) then visit(player) end
+  end
+end
+
+local game = {
+  time = function() return World_GetGameTime() end,
+  every_second = function(step)
+    SupEvents_Tick = step
+    Rule_AddInterval(SupEvents_Tick, 1)
+  end,
+  log = print,
+  -- 'requisition' stands for every strategic point that is not a victory point.
+  points = function(kind)
+    local points = {}
+    for index = 0, World_GetNumEntities() - 1 do
+      local entity = World_GetEntity(index)
+      local victory = Entity_IsVictoryPoint(entity)
+      if (kind == 'victory' and victory) or (kind == 'requisition' and not victory and Entity_IsStrategicPoint(entity))
+      then
+        table.insert(points, entity)
+      end
+    end
+    return points
+  end,
+  held = function(point)
+    local held = false
+    each_human(function(player) held = held or Entity_IsStrategicPointCapturedBy(point, player) end)
+    return held
+  end,
+  -- Modify_DisableCapture raises a fatal SCAR error on a victory point, so the point is reset instead.
+  neutralize = function(point) Entity_SetStrategicPointNeutral(point) end,
+  position = function(point) return Entity_GetPosition(point) end,
+  human_position = function()
+    local found
+    each_human(function(player)
+      SGroup_ForEach(Player_GetSquads(player), function(_, _, squad) found = found or Squad_GetPosition(squad) end)
+    end)
+    return found
+  end,
+  human_base = function(turn) return SupSpawn.human_base(turn) end,
+  entry_position = function(turn, target) return SupSpawn.entry_position(turn, target) end,
+  alive = function(handle)
+    if not handle then return false end
+    if handle.kind == 'building' then return EGroup_CountSpawned(handle.group) > 0 end
+    return SGroup_CountSpawned(handle.group) > 0
+  end,
+}
+SupEventsMatch.game_ops = game
+
+local function is_locked(run, point)
+  for _, one in pairs(run.locked) do
+    if one.point == point then return true end
+  end
+  return false
+end
+
+local function first_point(run, wanted_held)
+  for _, point in ipairs(run.points.victory) do
+    if run.ops.held(point) == wanted_held and not is_locked(run, point) then return point end
+  end
+end
+
+-- Where the event happens: position, the point (nil away from points) and whom attackers go for. Nil = no spot.
+local function find_spot(run, event, trigger_point)
+  local ops, point, position = run.ops, nil, nil
+  local turn = run.turn + 1
+  if event.spot == 'entry' then
+    local target = ops.human_base(turn)
+    run.turn = turn
+    return { position = ops.entry_position(turn, target), target = target }
+  elseif event.spot == 'open_point' then
+    point = first_point(run, false)
+  elseif event.spot == 'held_point' then
+    point = first_point(run, true)
+    if not point and event.strike then position = ops.human_position() end
+  elseif trigger_point and not is_locked(run, trigger_point) then
+    point = trigger_point
+  end
+  if point then position = ops.position(point) end
+  if not position then return nil end
+  run.turn = turn
+  return { position = position, point = point, target = ops.human_base(turn) }
+end
+
+local function act(run, name, role, entry, side, position, target)
+  return SupActions.run(entry, side,
+    { position = position, group = 'sg_sup_' .. name .. '_' .. role, extra = run.settings.count_extra, target = target },
+    run.ops.actions or SupActions.game_ops)
+end
+
+local function begin(run, name, trigger_point)
+  if run.locked[name] then return end
+  local event, catalog = run.content.events[name], run.content.catalog
+  local spot = find_spot(run, event, trigger_point)
+  if not spot then return end
+  if event.strike then
+    act(run, name, 'strike', catalog.specials[event.strike], 'enemy', spot.position, spot.target)
+    run.strikes[name] = run.ops.time() + strike_shown_for
+    run.ops.log('SUP_EVENT ' .. name .. ' strike')
+    return
+  end
+  if not spot.point then return end
+  run.ops.neutralize(spot.point)
+  run.locked[name] = {
+    event = event,
+    point = spot.point,
+    position = spot.position,
+    lock = SupLock.new(run.ops.time(), event.limit),
+    blocker = act(run, name, 'blocker', catalog.blockers[event.blocker], 'enemy', spot.position),
+  }
+  run.ops.log('SUP_EVENT ' .. name .. ' started')
+end
+
+local function step_lock(run, name)
+  local one, ops, catalog = run.locked[name], run.ops, run.content.catalog
+  local outcome = SupLock.step(one.lock, ops.time(), ops.alive(one.blocker), ops.alive(one.penalty))
+  if outcome == 'unleash' then
+    one.penalty = act(run, name, 'penalty', catalog.specials[one.event.penalty], 'enemy', one.position,
+      ops.human_base(run.turn))
+  elseif outcome == 'beaten' then
+    act(run, name, 'reward', catalog.rewards[one.event.reward], 'allies', one.position)
+  end
+  if outcome then ops.log('SUP_EVENT ' .. name .. ' ' .. outcome) end
+  if one.lock.done then
+    run.locked[name] = nil
+  else
+    ops.neutralize(one.point)
+  end
+end
+
+local function watch_captures(run, elapsed)
+  for _, kind in ipairs(point_kinds) do
+    for index, point in ipairs(run.points[kind]) do
+      local key, held = kind .. index, run.ops.held(point)
+      if held and run.held[key] == false then SupTriggers.captured(run.triggers, kind, elapsed, point) end
+      run.held[key] = held
+    end
+  end
+end
+
+-- settings: allow, every_scale, count_extra (settings.events); content: { events, catalog }.
+function SupEventsMatch.start(settings, content, ops)
+  ops = ops or game
+  local run = {
+    settings = settings, content = content, ops = ops, turn = 0, locked = {}, strikes = {}, held = {},
+    triggers = SupTriggers.new(content.events, settings.allow, settings.every_scale),
+  }
+  SupEventsMatch.current = run
+  -- Read once: the points never change, but the order the world lists entities in can.
+  run.points = {}
+  for _, kind in ipairs(point_kinds) do run.points[kind] = ops.points(kind) end
+  local started_at = ops.time()
+  watch_captures(run, 0)
+  ops.every_second(function()
+    local elapsed = ops.time() - started_at
+    watch_captures(run, elapsed)
+    -- The allowed order, not pairs(): every client must act in the same order (R15).
+    for _, name in ipairs(settings.allow) do
+      if run.locked[name] then step_lock(run, name) end
+    end
+    for _, fired in ipairs(SupTriggers.due(run.triggers, elapsed)) do begin(run, fired.name, fired.point) end
+  end)
+end
+
+function SupEventsMatch.rows(now)
+  local run, rows = SupEventsMatch.current, {}
+  if not run then return rows end
+  for _, name in ipairs(run.settings.allow) do
+    local one = run.locked[name]
+    if one and not one.lock.unleashed then
+      table.insert(rows, { kind = 'timer', rank = 10, value = math.max(0, math.ceil(one.lock.ends_at - now)), max = 0,
+        label = one.event.title, detail = one.event.hint })
+    elseif one then
+      table.insert(rows, { kind = 'message', rank = 10, value = 0, max = 0, label = one.event.title,
+        detail = 'Locked: kill the enemy there' })
+    end
+  end
+  for _, name in ipairs(run.settings.allow) do
+    if run.strikes[name] and now < run.strikes[name] then
+      table.insert(rows, { kind = 'message', rank = 20, value = 0, max = 0, label = run.content.events[name].title,
+        detail = '' })
+    end
+  end
+  return rows
+end
+
+SupFeatures.add({
+  name = 'events',
+  schema = { on = 'bool', intensity = 'intensity', allow = 'list', every_scale = 'positive', count_extra = 'integer' },
+  start = function(settings)
+    SupEventsMatch.start(settings.events, { events = settings.event_list, catalog = settings.catalog })
+  end,
+  rows = SupEventsMatch.rows,
+})

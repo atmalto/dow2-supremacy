@@ -1,0 +1,8 @@
+{
+  "name": "sup_capitol",
+  "source": "xp2_m_capitalgarden",
+  "note": "PLACEHOLDER positions, from campaign markers (spec specs/maps/campaign-maps R7)",
+  "starts": [[104, -224], [106, -192], [162, -220], [-88, 42], [-68, 16], [-108, 0]],
+  "entries": [[25, -39], [2, -153], [-74, -108], [87, -18]],
+  "points": [[-74, -108], [87, -18], [3, 13]]
+}

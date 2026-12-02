@@ -1,0 +1,18 @@
+-- Supremacy events (specs/mode/features). An event has a blocker (locks a point) or a strike (attacks at once).
+-- trigger: { at, every? } or { captured = 'victory' | 'requisition', delay, cooldown }
+-- spot: 'open_point', 'held_point', 'trigger_point', 'entry'. Names on the right are entries of config/catalog.scar.
+-- All times are PLACEHOLDERs.
+SupEventList = {
+  cult_ritual = { title = 'Cult ritual', hint = 'Kill the cultists',
+    trigger = { at = 720, every = 1440 }, spot = 'open_point',
+    blocker = 'cultists', limit = 180, reward = 'requisition', penalty = 'daemon' },
+  flank = { title = 'Flank attack',
+    trigger = { at = 1200, every = 1440 }, spot = 'entry', strike = 'russ_column' },
+  bombardment = { title = 'Incoming bombardment',
+    trigger = { at = 1680, every = 1440 }, spot = 'held_point', strike = 'artillery' },
+  turret_nest = { title = 'Turret nest', hint = 'Destroy the turret',
+    trigger = { at = 960, every = 1440 }, spot = 'open_point',
+    blocker = 'turret', limit = 240, reward = 'dreadnought', penalty = 'terminators' },
+  champions = { title = 'Enemy champions',
+    trigger = { at = 1440, every = 1440 }, spot = 'entry', strike = 'champions' },
+}

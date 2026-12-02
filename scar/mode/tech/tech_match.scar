@@ -1,0 +1,61 @@
+-- Timed tech in a running match (specs/mode/extras R1-R3). Load after features.scar and tech_rules.scar.
+SupTechMatch = {}
+
+local game = {
+  humans = function()
+    local found = {}
+    for i = 1, World_GetPlayerCount() do
+      local player = World_GetPlayerAt(i)
+      if Misc_IsHumanPlayer(player) then found[#found + 1] = player end
+    end
+    return found
+  end,
+  race_of = function(player)
+    local race
+    SGroup_ForEach(Player_GetSquads(player), function(_, _, squad)
+      race = race or string.match(Squad_GetBlueprintName(squad), '\\(race_[%a_]+)\\')
+    end)
+    return race
+  end,
+  forbid = function(player, upgrade) Player_SetUpgradeAvailability(player, Util_GetUpgradeID(upgrade), ITEM_REMOVED) end,
+  grant = function(player, upgrade) Cmd_InstantPlayerUpgrade(player, Util_GetUpgradeID(upgrade)) end,
+  time = function() return World_GetGameTime() end,
+  every_second = function(step)
+    SupTech_Tick = step
+    Rule_AddInterval(SupTech_Tick, 1)
+  end,
+  log = print,
+}
+SupTechMatch.game_ops = game
+
+local function each_human_upgrade(ops, tier, act)
+  for _, player in ipairs(ops.humans()) do
+    local race = ops.race_of(player)
+    if race then
+      act(player, 'upgrade\\pvp\\' .. race .. '\\research\\tier_' .. tier)
+    else
+      ops.log('SUP_TECH no race for a player')
+    end
+  end
+end
+
+function SupTechMatch.start(own, ops)
+  ops = ops or game
+  local schedule = { [2] = own.tier2_at, [3] = own.tier3_at }
+  for _, tier in ipairs({ 2, 3 }) do
+    if schedule[tier] > 0 then each_human_upgrade(ops, tier, ops.forbid) end
+  end
+  local granted, started_at = {}, ops.time()
+  ops.every_second(function()
+    for _, tier in ipairs(SupTech.due(schedule, ops.time() - started_at, granted)) do
+      each_human_upgrade(ops, tier, ops.grant)
+      ops.log('SUP_TECH tier ' .. tier .. ' granted')
+    end
+  end)
+end
+
+SupFeatures.add({
+  name = 'tech',
+  schema = { on = 'bool', tier2_at = 'number', tier3_at = 'number' },
+  start = function(settings) SupTechMatch.start(settings.tech) end,
+})

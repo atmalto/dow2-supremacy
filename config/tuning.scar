@@ -1,0 +1,34 @@
+-- Supremacy: the mod makers' numbers (specs/mode/features/data-model.md). Times in seconds, distances in metres.
+-- 'normal' is the value the mode had before; 'low' and 'high' are PLACEHOLDERs.
+SupTuning = {
+  tech = { tier2_at = 600, tier3_at = 1200 },          -- outline: 10-15 and 20-25 min; 0 = off
+  spawn = { clear_of_start = 90, spacing = 8, stagger = 2, flank_offset = 60 }, -- PLACEHOLDERs
+  display = { announce = 1, scoreboard = 1 },          -- 0 = off
+
+  intensity = {
+    ai_boost = {
+      low    = { requisition = 250, power = 50, popcap = 15, aggression = 0 },
+      normal = { requisition = 500, power = 100, popcap = 30, aggression = 1 },
+      high   = { requisition = 1000, power = 200, popcap = 60, aggression = 1 },
+    },
+    momentum = { -- kills = AI squads to empty the bar; pause = seconds the AI stays off
+      low    = { kills = 15, pause = 180 },
+      normal = { kills = 20, pause = 150 },
+      high   = { kills = 30, pause = 120 },
+    },
+    waves = {
+      low    = { first = 420, every = 240, squads = 2, growth = 1, per_human = 1, max_alive = 8 },
+      normal = { first = 300, every = 180, squads = 3, growth = 1, per_human = 1, max_alive = 12 },
+      high   = { first = 240, every = 150, squads = 4, growth = 1, per_human = 1, max_alive = 16 },
+    },
+    events = { -- every_scale multiplies `every` and `cooldown`; count_extra is added to each enemy squad count
+      low    = { every_scale = 1.5, count_extra = -1 },
+      normal = { every_scale = 1, count_extra = 0 },
+      high   = { every_scale = 0.75, count_extra = 1 },
+    },
+  },
+
+  -- Per map: the scenario name, then only what differs, e.g.
+  --   ['sup_fortress'] = { victory = { limit = 3000 }, waves = { intensity = 'low' } },
+  maps = {},
+}

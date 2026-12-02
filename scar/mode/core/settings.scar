@@ -1,0 +1,111 @@
+-- Merges the host's file, the tuning, the intensity numbers and the map's entry, and checks the result
+-- (specs/mode/features R1-R4). No game calls.
+SupSettings = {}
+
+local host_fields = {
+  victory = { countdown = true, limit = true },
+  tech = { on = true },
+  ai_boost = { on = true, intensity = true },
+  momentum = { on = true, intensity = true },
+  waves = { on = true, intensity = true },
+  events = { on = true, intensity = true, allow = true },
+}
+local levels = { low = true, normal = true, high = true }
+
+local function is_valid(kind, value)
+  if kind == 'bool' then return type(value) == 'boolean' end
+  if kind == 'intensity' then return levels[value] == true end
+  if kind == 'list' then return type(value) == 'table' end
+  if type(value) ~= 'number' then return false end
+  if kind == 'integer' then return value == math.floor(value) end
+  if kind == 'positive' then return value > 0 end
+  return value >= 0
+end
+
+-- The game's string.lower leaves capitals alone (seen 2026-11-27).
+local function lower(text)
+  return (string.gsub(text, '[A-Z]', function(letter) return string.char(string.byte(letter) + 32) end))
+end
+
+local function put(settings, block, fields)
+  settings[block] = settings[block] or {}
+  for field, value in pairs(fields) do settings[block][field] = value end
+end
+
+local function check_host(host)
+  for block, fields in pairs(host) do
+    if not host_fields[block] then return 'supremacy.scar: unknown name ' .. tostring(block) end
+    for field in pairs(fields) do
+      if not host_fields[block][field] then return 'supremacy.scar: unknown name ' .. block .. '.' .. tostring(field) end
+    end
+  end
+end
+
+local function check_names(blocks, schemas, where)
+  for block, fields in pairs(blocks) do
+    if not schemas[block] then return where .. ': unknown name ' .. tostring(block) end
+    for field in pairs(fields) do
+      if not schemas[block][field] then return where .. ': unknown name ' .. block .. '.' .. tostring(field) end
+    end
+  end
+end
+
+local function check_values(settings, schemas)
+  for block, schema in pairs(schemas) do
+    for field, kind in pairs(schema) do
+      local value = (settings[block] or {})[field]
+      if not is_valid(kind, value) then
+        return 'settings: bad value for ' .. block .. '.' .. field .. ': ' .. tostring(value)
+      end
+    end
+  end
+end
+
+local function map_entry(tuning, map_name)
+  local wanted = lower(tostring(map_name))
+  for name, entry in pairs(tuning.maps or {}) do
+    if lower(name) == wanted then return entry, name end
+  end
+  return {}, 'maps'
+end
+
+-- files: { host = SupConfig, tuning = SupTuning }; schemas: block -> field -> kind. Only the blocks of `schemas`
+-- are filled. Returns the settings, or nil and why they are refused.
+function SupSettings.resolve(files, map_name, schemas)
+  local settings, tuning = {}, files.tuning
+  local why = check_host(files.host)
+  if why then return nil, why end
+  for block, fields in pairs(tuning) do
+    if block ~= 'intensity' and block ~= 'maps' then
+      why = check_names({ [block] = fields }, schemas, 'tuning.scar')
+      if why then return nil, why end
+      put(settings, block, fields)
+    end
+  end
+  for block, fields in pairs(files.host) do
+    if schemas[block] then put(settings, block, fields) end
+  end
+
+  local entry, map = map_entry(tuning, map_name)
+  why = check_names(entry, schemas, 'tuning.scar ' .. map)
+  if why then return nil, why end
+  for block, fields in pairs(entry) do
+    put(settings, block, { on = fields.on, intensity = fields.intensity })
+  end
+
+  for block, schema in pairs(schemas) do
+    if schema.intensity then
+      local level = (settings[block] or {}).intensity
+      if not levels[level] then return nil, 'settings: bad value for ' .. block .. '.intensity: ' .. tostring(level) end
+      local numbers = ((tuning.intensity or {})[block] or {})[level] or {}
+      why = check_names({ [block] = numbers }, schemas, 'tuning.scar intensity ' .. level)
+      if why then return nil, why end
+      put(settings, block, numbers)
+    end
+  end
+  for block, fields in pairs(entry) do put(settings, block, fields) end
+
+  why = check_values(settings, schemas)
+  if why then return nil, why end
+  return settings
+end

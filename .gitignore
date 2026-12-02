@@ -1,0 +1,6 @@
+scratch/
+tools/harness/run/
+tools/harness/f16/
+__pycache__/
+build/
+release/out/

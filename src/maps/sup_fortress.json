@@ -1,0 +1,8 @@
+{
+  "name": "sup_fortress",
+  "source": "xp2_cy_south",
+  "note": "PLACEHOLDER positions, from campaign markers (spec specs/maps/campaign-maps R7)",
+  "starts": [[110, 202], [84, 175], [111, 245], [-99, -257], [-71, -273], [-97, -225]],
+  "entries": [[17, -8], [1, 32], [66, 3], [-66, -17]],
+  "points": [[-71, 93], [-121, -59], [100, -48]]
+}

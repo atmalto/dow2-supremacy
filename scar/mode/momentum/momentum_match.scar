@@ -1,0 +1,74 @@
+-- Momentum in a running match and its panel row (specs/mode/extras R4-R7, mode/features R21). Load after
+-- features.scar, sides.scar and momentum_rules.scar.
+SupMomentumMatch = {}
+
+local game = {
+  -- Util_GetPlayerOwner, as skirmish.scar: nil for a world-owned squad. Quitting a match kills every squad after
+  -- the World_ functions are gone (seen 2026-11-28: one fatal error per squad), so those deaths are ignored.
+  is_ai_squad = function(squad)
+    local owner = squad ~= nil and World_OwnsSquad and Util_GetPlayerOwner(squad) or nil
+    return owner ~= nil and SupSides.is_enemy(owner)
+  end,
+  retreat_ai = function()
+    local group = SGroup_CreateIfNotFound('sg_sup_retreat')
+    SGroup_Clear(group)
+    for _, player in ipairs(SupSides.enemies()) do
+      SGroup_ForEach(Player_GetSquads(player), function(_, _, squad)
+        if not SupSpawn.is_posted(squad) then SGroup_Add(group, squad) end
+      end)
+    end
+    if SGroup_CountSpawned(group) > 0 then Cmd_Retreat(group) end
+  end,
+  resume = function() SupSpawn.resume() end,
+  switch_ai = function(on)
+    for _, player in ipairs(SupSides.enemies()) do AI_Enable(player, on) end
+  end,
+  time = function() return World_GetGameTime() end,
+  every_second = function(step)
+    SupMomentum_Tick = step
+    Rule_AddInterval(SupMomentum_Tick, 1)
+  end,
+  on_squad_killed = function(handler)
+    SupMomentum_SquadKilled = handler
+    Rule_AddEvent(SupMomentum_SquadKilled, GE_SquadKilled)
+  end,
+  log = print,
+}
+SupMomentumMatch.game_ops = game
+
+function SupMomentumMatch.start(own, ops)
+  ops = ops or game
+  local momentum = SupMomentum.new(own.kills, own.pause)
+  SupMomentumMatch.state = momentum
+  ops.on_squad_killed(function(victim)
+    if not ops.is_ai_squad(victim) then return end
+    if SupMomentum.kill(momentum, ops.time()) == 'broke' then
+      ops.retreat_ai()
+      ops.switch_ai(false)
+      ops.log('SUP_MOMENTUM broken')
+    end
+  end)
+  ops.every_second(function()
+    if SupMomentum.step(momentum, ops.time()) == 'resume' then
+      ops.switch_ai(true)
+      ops.resume()
+      ops.log('SUP_MOMENTUM resumed')
+    end
+  end)
+end
+
+function SupMomentumMatch.rows(now)
+  local momentum = SupMomentumMatch.state
+  if not momentum then return {} end
+  local detail = momentum.left .. ' kills until they retreat'
+  if momentum.resume_at then detail = 'Enemy back in ' .. math.max(0, math.ceil(momentum.resume_at - now)) .. ' s' end
+  return { { kind = 'bar', rank = 30, value = math.max(0, momentum.left), max = momentum.size,
+    label = 'Enemy morale', detail = detail } }
+end
+
+SupFeatures.add({
+  name = 'momentum',
+  schema = { on = 'bool', intensity = 'intensity', kills = 'positive', pause = 'positive' },
+  start = function(settings) SupMomentumMatch.start(settings.momentum) end,
+  rows = SupMomentumMatch.rows,
+})

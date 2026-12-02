@@ -1,0 +1,24 @@
+-- The life of one blocker (specs/mode/features R12, R13). No game calls.
+SupLock = {}
+
+function SupLock.new(now, limit)
+  return { ends_at = now + limit, unleashed = false, done = false }
+end
+
+-- 'beaten' (in time), 'unleash' (time up), 'cleared' (after unleashing), or nil. `done` is set when it is over.
+function SupLock.step(lock, now, blocker_alive, penalty_alive)
+  if lock.done then return nil end
+  if not lock.unleashed then
+    if not blocker_alive then
+      lock.done = true
+      return 'beaten'
+    end
+    if now >= lock.ends_at then
+      lock.unleashed = true
+      return 'unleash'
+    end
+  elseif not blocker_alive and not penalty_alive then
+    lock.done = true
+    return 'cleared'
+  end
+end

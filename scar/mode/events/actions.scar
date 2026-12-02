@@ -1,0 +1,73 @@
+-- Carries out one catalog entry: squads, building, ability, payment or heal (specs/mode/features R11-R14). Load
+-- after sides.scar and spawn.scar.
+SupActions = {}
+
+local reward_turn = 0
+
+local function humans()
+  local found = {}
+  for i = 1, World_GetPlayerCount() do
+    local player = World_GetPlayerAt(i)
+    if Misc_IsHumanPlayer(player) then table.insert(found, player) end
+  end
+  return found
+end
+
+SupActions.game_ops = {
+  -- side 'enemy' attacks `target` if given, else stays; 'allies' join the humans, who take turns to get them.
+  spawn_squads = function(side, group_name, blueprints, position, count, target)
+    if side == 'enemy' then
+      local order = target and function(group) Cmd_AttackMovePos(group, target) end
+      return SupSpawn.squads(SupSides.enemies()[1], group_name, blueprints, position, count,
+        { enemy = true, order = order })
+    end
+    local players = humans()
+    reward_turn = reward_turn + 1
+    local first = reward_turn
+    local function owner(index) return players[math.mod(first + index - 2, table.getn(players)) + 1] end
+    return SupSpawn.squads(owner, group_name, blueprints, position, count, {})
+  end,
+  -- An enemy building beside `position`, fully built.
+  build = function(group_name, path, position)
+    local group = EGroup_CreateIfNotFound(group_name)
+    EGroup_Clear(group)
+    local beside = World_Pos(position.x + SupSpawn.tuning.spacing, 0, position.z)
+    local entity = Entity_Create(World_GetPropertyBagGroupID(path), SupSides.enemies()[1], beside, position)
+    Entity_Spawn(entity)
+    Entity_ForceConstruct(entity)
+    EGroup_Add(group, entity)
+    return group
+  end,
+  cast = function(path, position)
+    Cmd_PlayerAbilityPos(SupSides.enemies()[1], World_GetPropertyBagGroupID(path), position, true)
+  end,
+  pay = function(requisition)
+    for _, player in ipairs(humans()) do Player_AddResource(player, RT_Requisition, requisition) end
+  end,
+  heal = function()
+    for _, player in ipairs(humans()) do
+      local squads = Player_GetSquads(player)
+      if SGroup_CountSpawned(squads) > 0 then SGroup_SetAvgHealth(squads, 1) end
+    end
+  end,
+}
+
+-- request: { position, group, extra (added to enemy squad counts), target }. Returns what can still be killed,
+-- { kind = 'squads' | 'building', group }, or nil.
+function SupActions.run(entry, side, request, ops)
+  ops = ops or SupActions.game_ops
+  if entry.squads then
+    local count = entry.count
+    if side == 'enemy' then count = math.max(1, count + request.extra) end
+    local group = ops.spawn_squads(side, request.group, entry.squads, request.position, count, request.target)
+    return { kind = 'squads', group = group }
+  elseif entry.building then
+    return { kind = 'building', group = ops.build(request.group, entry.building, request.position) }
+  elseif entry.ability then
+    ops.cast(entry.ability, request.position)
+  elseif entry.pay then
+    ops.pay(entry.pay)
+  elseif entry.heal then
+    ops.heal()
+  end
+end

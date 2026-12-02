@@ -1,0 +1,144 @@
+-- Where and how event and wave squads appear (specs/mode/events R10, R11). `SupSpawn.tuning` (settings.spawn) is
+-- set before the first spawn.
+SupSpawn = {}
+
+-- Offsets in metres of `count` squads, in rows `spacing` apart.
+function SupSpawn.offsets(count, spacing)
+  local offsets, columns = {}, math.ceil(math.sqrt(count))
+  for index = 0, count - 1 do
+    offsets[index + 1] = { x = (math.mod(index, columns) - (columns - 1) / 2) * spacing,
+      z = math.floor(index / columns) * spacing }
+  end
+  return offsets
+end
+
+-- The spot, pushed straight away from each start it is closer to than `clear`.
+function SupSpawn.clear_of_starts(spot, starts, clear)
+  local x, z = spot.x, spot.z
+  for _ = 1, table.getn(starts) do
+    for _, start in ipairs(starts) do
+      local dx, dz = x - start.x, z - start.z
+      local distance = math.sqrt(dx * dx + dz * dz)
+      if distance < clear then
+        if distance == 0 then dx, distance = 1, 1 end
+        x, z = start.x + dx / distance * clear, start.z + dz / distance * clear
+      end
+    end
+  end
+  return { x = x, z = z }
+end
+
+local function start_positions()
+  local starts = {}
+  for i = 1, World_GetPlayerCount() do starts[i] = Player_GetStartingPosition(World_GetPlayerAt(i)) end
+  return starts
+end
+
+-- A lock made as a squad appears does not hold, and the computer player walks it off (seen 2026-11-28), so it is
+-- made again, with the order, once the squad has settled.
+local settle_seconds = 3
+
+SupSpawn.game_ops = {
+  lock = function(player, group) AI_LockSGroup(player, group) end,
+  alive = function(group) return SGroup_CountSpawned(group) > 0 end,
+  later = function(act, seconds) Rule_AddOneShot(act, seconds) end,
+  contains = function(group, squad) return SGroup_ContainsSquad(group, Squad_GetGameID(squad)) end,
+}
+
+-- { group, order? } for every group held, in the order first held: all clients must act alike.
+SupSpawn.holding = {}
+
+local function remember(group, order)
+  for _, one in ipairs(SupSpawn.holding) do
+    if one.group == group then
+      one.order = order
+      return
+    end
+  end
+  table.insert(SupSpawn.holding, { group = group, order = order })
+end
+
+-- Whether the squad was placed somewhere to stay (held with no order): a blocker.
+function SupSpawn.is_posted(squad, ops)
+  ops = ops or SupSpawn.game_ops
+  for _, one in ipairs(SupSpawn.holding) do
+    if not one.order and ops.alive(one.group) and ops.contains(one.group, squad) then return true end
+  end
+  return false
+end
+
+-- Orders every living attacking group again, e.g. after a retreat.
+function SupSpawn.resume(ops)
+  ops = ops or SupSpawn.game_ops
+  for _, one in ipairs(SupSpawn.holding) do
+    if one.order and ops.alive(one.group) then one.order(one.group) end
+  end
+end
+
+-- Keeps the computer player's squads in `group` to our order (specs/mode/events R7). `order` may be nil.
+function SupSpawn.hold(player, group, order, ops)
+  ops = ops or SupSpawn.game_ops
+  remember(group, order)
+  local function hold()
+    if not ops.alive(group) then return end
+    ops.lock(player, group)
+    if order then order(group) end
+  end
+  hold()
+  ops.later(hold, settle_seconds)
+end
+
+-- Spreads `count` squads at `position`; the blueprints are taken in turn. `owner` is a player, or a function giving
+-- the player of the n-th squad. options: enemy (kept clear of starts and left alone by the AI player), order(group).
+function SupSpawn.squads(owner, group_name, blueprints, position, count, options)
+  local tuning = SupSpawn.tuning
+  local group = SGroup_CreateIfNotFound(group_name)
+  SGroup_Clear(group)
+  local block = math.ceil(math.sqrt(count)) * tuning.spacing
+  local centre = position
+  if options.enemy and tuning.clear_of_start > 0 then
+    centre = SupSpawn.clear_of_starts(position, start_positions(), tuning.clear_of_start + block)
+  end
+  for index, offset in ipairs(SupSpawn.offsets(count, tuning.spacing)) do
+    local x, z = centre.x + offset.x, centre.z + offset.z
+    local one = blueprints[math.mod(index - 1, table.getn(blueprints)) + 1]
+    local function appear()
+      local player = type(owner) == 'function' and owner(index) or owner
+      Util_CreateSquads(player, group, World_GetPropertyBagGroupID(one), 1, World_Pos(x, 0, z), nil, 1)
+      if options.enemy then
+        SupSpawn.hold(player, group, options.order)
+      elseif options.order then
+        options.order(group)
+      end
+      print('SUP_SPAWN ' .. group_name .. ' ' .. math.floor(x) .. ' ' .. math.floor(z))
+    end
+    local wait = (index - 1) * tuning.stagger
+    if wait > 0 then Rule_AddOneShot(appear, wait) else appear() end
+  end
+  return group
+end
+
+-- The human bases take turns as the target.
+function SupSpawn.human_base(turn)
+  local bases = {}
+  for i = 1, World_GetPlayerCount() do
+    local player = World_GetPlayerAt(i)
+    if Misc_IsHumanPlayer(player) then table.insert(bases, Player_GetStartingPosition(player)) end
+  end
+  return bases[math.mod((turn or 1) - 1, table.getn(bases)) + 1]
+end
+
+-- The map's entry markers in turn; without any, a spot beside the middle of the line between the bases.
+function SupSpawn.entry_position(turn, home)
+  local entries = {}
+  while Marker_Exists('mkr_sup_entry_' .. (table.getn(entries) + 1), '') do
+    table.insert(entries,
+      Marker_GetPosition(Marker_FromName('mkr_sup_entry_' .. (table.getn(entries) + 1), '')))
+  end
+  if table.getn(entries) > 0 then return entries[math.mod(turn - 1, table.getn(entries)) + 1] end
+  local away = Player_GetStartingPosition(SupSides.enemies()[1])
+  local along_x, along_z = away.x - home.x, away.z - home.z
+  local length = math.sqrt(along_x * along_x + along_z * along_z)
+  local aside = SupSpawn.tuning.flank_offset
+  return World_Pos((home.x + away.x) / 2 - along_z / length * aside, 0, (home.z + away.z) / 2 + along_x / length * aside)
+end

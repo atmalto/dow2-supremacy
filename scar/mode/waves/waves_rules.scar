@@ -1,0 +1,20 @@
+-- When a wave comes and how big it is (spec mode/waves R1, R2). No game calls.
+SupWaves = {}
+
+-- settings: first, every, squads, growth, per_human, max_alive.
+function SupWaves.new(settings)
+  return { settings = settings, number = 0, next_at = settings.first }
+end
+
+-- The squads of the wave due at `elapsed` seconds with `alive` wave squads living, or nil.
+function SupWaves.due(waves, elapsed, humans, alive)
+  if elapsed < waves.next_at then return nil end
+  local settings = waves.settings
+  local room = settings.max_alive - alive
+  if room <= 0 then return nil end
+  waves.number = waves.number + 1
+  waves.next_at = waves.next_at + settings.every
+  local size = settings.squads + settings.growth * (waves.number - 1)
+    + settings.per_human * (math.max(humans, 1) - 1)
+  return math.min(size, room)
+end

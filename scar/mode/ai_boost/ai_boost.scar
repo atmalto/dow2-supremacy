@@ -1,0 +1,62 @@
+-- Gives the computer players extra resources and makes them attack (specs/mode/features; mode/extras R8).
+-- Load after features.scar.
+SupAiBoost = {}
+
+local function each_ai(visit)
+  for index = 1, World_GetPlayerCount() do
+    local player = World_GetPlayerAt(index)
+    if not Misc_IsHumanPlayer(player) then visit(player) end
+  end
+end
+
+local game = {
+  give_ai = function(requisition, power, popcap)
+    each_ai(function(player)
+      if requisition > 0 then Player_AddResource(player, RT_Requisition, requisition) end
+      if power > 0 then Player_AddResource(player, RT_Power, power) end
+      if popcap > 0 then
+        local wanted = Player_GetMaxPopulation(player, CT_Personnel) + popcap
+        Player_SetMaxCapPopulation(player, CT_Personnel, wanted)   -- without this the limit does not rise
+        Player_SetMaxPopulation(player, CT_Personnel, wanted)
+      end
+    end)
+  end,
+  ai_economy = function()
+    local lines = {}
+    each_ai(function(player)
+      lines[#lines + 1] = string.format('req=%d power=%d popmax=%d', Player_GetResource(player, RT_Requisition),
+        Player_GetResource(player, RT_Power), Player_GetMaxPopulation(player, CT_Personnel))
+    end)
+    return table.concat(lines, '; ')
+  end,
+  -- The "very offensive" row of the game's own Util_AI_Setup (scar\designerlib.scar).
+  make_aggressive = function()
+    each_ai(function(player)
+      AI_DoString(player, 's_personality.advance_percentage = 0.1')
+      AI_DoString(player, 's_personality.default_attack_percentage = 0.9')
+      AI_DoString(player, 's_personality.fallback_percentage = 0.1')
+    end)
+  end,
+  log = print,
+}
+SupAiBoost.game_ops = game
+
+function SupAiBoost.start(own, ops)
+  ops = ops or game
+  if own.requisition > 0 or own.power > 0 or own.popcap > 0 then
+    local before = ops.ai_economy()
+    ops.give_ai(own.requisition, own.power, own.popcap)
+    ops.log('SUP_AI economy before ' .. before .. ' after ' .. ops.ai_economy())
+  end
+  if own.aggression > 0 then
+    ops.make_aggressive()
+    ops.log('SUP_AI aggressive')
+  end
+end
+
+SupFeatures.add({
+  name = 'ai_boost',
+  schema = { on = 'bool', intensity = 'intensity', requisition = 'number', power = 'number', popcap = 'number',
+    aggression = 'number' },
+  start = function(settings) SupAiBoost.start(settings.ai_boost) end,
+})

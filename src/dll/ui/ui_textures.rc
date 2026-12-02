@@ -1,0 +1,6 @@
+// The game's own menu art, copied from testMod to assets/ui (spec ui/menu-skin R5).
+#include "ui_textures.h"
+
+SUP_BUTTON_FACE  RCDATA "btn_back.dds"
+SUP_BUTTON_HOVER RCDATA "btn_back_over.dds"
+SUP_LOADING_BAR  RCDATA "loading_bar.dds"

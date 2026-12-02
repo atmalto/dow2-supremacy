@@ -1,0 +1,61 @@
+-- Victory rules of the Supremacy prototype (spec mode/vp-hold). Rules only: time (seconds) and who holds the
+-- three points come in as arguments, so the game-facing part stays in its own file.
+SupVp = {}
+
+function SupVp.new(settings)
+  settings = settings or {}
+  return {
+    countdown = settings.countdown or 120,
+    limit = settings.limit or 40 * 60,
+    started = nil,
+    verdict = nil,
+    log = print,
+    told_countdown = {},
+    told_limit = {},
+  }
+end
+
+local countdown_marks, limit_marks = { 90, 60, 30, 10 }, { 600, 300, 60 }
+
+-- Prints each mark below `total` once, when `left` seconds first reach it (R16).
+local function tell_marks(match, marks, total, left, told, words)
+  for _, mark in ipairs(marks) do
+    if mark < total and left > 0 and left <= mark and not told[mark] then
+      told[mark] = true
+      match.log(words .. mark)
+    end
+  end
+end
+
+local function declare(match, verdict)
+  match.verdict = verdict
+  match.log('SUP_MODE verdict ' .. verdict)
+end
+
+-- held: { bool, bool, bool }, true where the human team owns that point. Returns nil, 'win' or 'loss'.
+function SupVp.step(match, now, held)
+  if match.verdict then return match.verdict end
+  local holds_all = held[1] and held[2] and held[3]
+
+  if holds_all and not match.started then
+    match.started, match.told_countdown = now, {}
+    match.log('SUP_MODE countdown started')
+  elseif not holds_all and match.started then
+    match.started = nil
+    match.log('SUP_MODE countdown stopped')
+  end
+
+  if match.started then
+    tell_marks(match, countdown_marks, match.countdown, match.countdown - (now - match.started), match.told_countdown,
+      'SUP_MODE countdown ')
+  end
+  tell_marks(match, limit_marks, match.limit, match.limit - now, match.told_limit, 'SUP_MODE time left ')
+
+  local gained_in_time = match.started and match.started <= match.limit
+  if gained_in_time and now - match.started >= match.countdown then
+    declare(match, 'win')
+  elseif now >= match.limit and not gained_in_time then
+    declare(match, 'loss')
+  end
+  return match.verdict
+end

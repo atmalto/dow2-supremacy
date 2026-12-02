@@ -1,0 +1,44 @@
+# Skirmish hero = Last Stand hero that "Ready" selects for it. Put this file in the game folder.
+# This file is the only source: a skirmish hero with no line here is left alone.
+# Read once when the game starts. Every player in a match needs the same file.
+# Of several lines for one hero, the first whose Last Stand hero the running game (or mod) has counts.
+
+# Chaos
+sbps\pvp\race_chaos\heroes\csm_chaos_lord = sbps\core\race_chaos\survive\chaos_sorcerer_hero
+sbps\pvp\race_chaos\heroes\csm_plague_marine_champion = sbps\core\race_chaos\survive\chaos_sorcerer_hero
+sbps\pvp\race_chaos\heroes\csm_sorceror = sbps\core\race_chaos\survive\chaos_sorcerer_hero
+
+# Eldar
+# testMod's Last Stand Warlock; without testMod this line is skipped and the next one counts.
+sbps\pvp\race_eldar\heroes\eld_warlock = sbps\core\race_eldar\warlock
+sbps\pvp\race_eldar\heroes\eld_warlock = sbps\core\race_eldar\survive\farseer_hero
+sbps\pvp\race_eldar\heroes\eld_warp_spider = sbps\core\race_eldar\survive\farseer_hero
+sbps\pvp\race_eldar\heroes\eld_farseer = sbps\core\race_eldar\survive\farseer_hero
+
+# Imperial Guard
+sbps\pvp\race_imperial_guard\heroes\ig_inquisitor = sbps\core\race_imperial_guard\survive\ig_commander_hero
+sbps\pvp\race_imperial_guard\heroes\ig_commissar_lord = sbps\core\race_imperial_guard\survive\ig_commander_hero
+sbps\pvp\race_imperial_guard\heroes\ig_commander = sbps\core\race_imperial_guard\survive\ig_commander_hero
+
+# Orks
+sbps\pvp\race_ork\heroes\ork_warboss = sbps\core\race_ork\survive\mekboy_hero
+sbps\pvp\race_ork\heroes\ork_hero_kommando = sbps\core\race_ork\survive\mekboy_hero
+sbps\pvp\race_ork\heroes\ork_hero_mekboy = sbps\core\race_ork\survive\mekboy_hero
+
+# Space Marines
+sbps\pvp\race_marine\heroes\sm_force_commander = sbps\core\race_marine\survive\tactical_marine_hero
+sbps\pvp\race_marine\heroes\sm_apothecary = sbps\core\race_marine\survive\tactical_marine_hero
+sbps\pvp\race_marine\heroes\sm_techmarine = sbps\core\race_marine\survive\tactical_marine_hero
+
+# Tyranids
+sbps\pvp\race_tyranid\heroes\tyr_hive_tyrant = sbps\core\race_tyranid\survive\hive_tyrant_hero
+sbps\pvp\race_tyranid\heroes\tyr_hero_ravener = sbps\core\race_tyranid\survive\hive_tyrant_hero
+sbps\pvp\race_tyranid\heroes\tyr_hero_lictor = sbps\core\race_tyranid\survive\hive_tyrant_hero
+
+# Tau (Elite mod) - note i setup the ethereal to tuning_info.laststand.heroes from the sbps (sbps\core\race_tau\survive\tau_ethereal)
+sbps\pvp\race_tau\heroes\tau_xv8_crisis_commander = sbps\core\race_tau\survive\commander_hero
+sbps\pvp\race_tau\heroes\tau_ethereal = sbps\core\race_tau\survive\tau_ethereal
+
+# No line:
+#   sbps\core\race_necron\survive\necron_overlord_hero has no skirmish hero.
+#   The Grey Knights (sbps\pvp\race_grey_knights\heroes\...) have no Last Stand hero.

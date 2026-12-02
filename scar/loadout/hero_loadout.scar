@@ -1,0 +1,136 @@
+-- Puts a Last Stand loadout record on a player's skirmish hero (spec loadout/hero-loadout).
+SupLoadout = {}
+
+-- Fixed order: every client must make the same calls (R3).
+local slots = { 'weapon_1', 'weapon_2', 'armor', 'accessory_1', 'accessory_2', 'accessory_3', 'commander_accessory' }
+
+-- R2: the skirmish hero, the Last Stand hero standing in for it, or the record's own squad (sbp).
+function SupLoadout.is_commander_blueprint(name, sbp)
+  return name == sbp or string.find(name, '\\heroes\\', 1, true) ~= nil
+    or string.find(name, '\\survive\\[%w_]+_hero$') ~= nil
+end
+
+local game = {
+  find_commander = function(player, sbp)
+    local found
+    local group = SGroup_CreateIfNotFound('sg_sup_commander')
+    SGroup_Clear(group)
+    SGroup_ForEach(Player_GetSquads(player), function(_, _, squad)
+      if not found and SupLoadout.is_commander_blueprint(Squad_GetBlueprintName(squad), sbp) then
+        found = { group = group, squad = squad }
+        SGroup_Add(group, squad)
+      end
+    end)
+    return found
+  end,
+  all_players = function()
+    local players = {}
+    for i = 1, World_GetPlayerCount() do players[i] = World_GetPlayerAt(i) end
+    return players
+  end,
+  human_players = function()
+    local humans = {}
+    for i = 1, World_GetPlayerCount() do
+      local player = World_GetPlayerAt(i)
+      if Misc_IsHumanPlayer(player) then humans[#humans + 1] = player end
+    end
+    return humans
+  end,
+  commander_blueprint = function(commander) return Squad_GetBlueprintName(commander.squad) end,
+  can_equip = function(commander, item) return Squad_CanEquipWargear(commander.squad, item) end,
+  equip = function(commander, item) SGroup_EquipWargear(commander.group, item) end,
+  log = print,
+  last_stand_data = function(player) return LastStand_GetPlayerData(player) end,
+}
+
+local function listed_items(record)
+  local items = {}
+  for _, slot in ipairs(slots) do
+    local item = record and record.wargear and record.wargear[slot]
+    if item and item ~= '' then items[#items + 1] = item end
+  end
+  return items
+end
+
+-- Returns { equipped = {...}, refused = {...}, reason = nil or why nothing was done }.
+function SupLoadout.apply(player, record, ops)
+  ops = ops or game
+  local report = { equipped = {}, refused = {} }
+  local items = listed_items(record)
+  local commander = #items > 0 and ops.find_commander(player, record.sbp)
+  if #items == 0 then
+    report.reason = 'no wargear'
+  elseif not commander then
+    report.reason = 'no commander'
+  end
+  if report.reason then
+    ops.log('SUP_LOADOUT nothing done: ' .. report.reason)
+    return report
+  end
+
+  for _, item in ipairs(items) do
+    local outcome = ops.can_equip(commander, item) and 'equipped' or 'refused'
+    if outcome == 'equipped' then ops.equip(commander, item) end
+    report[outcome][#report[outcome] + 1] = item
+    ops.log('SUP_LOADOUT ' .. outcome .. ' ' .. item)
+  end
+  return report
+end
+
+local function nothing(ops, reason)
+  ops.log('SUP_LOADOUT nothing done: ' .. reason)
+  return { equipped = {}, refused = {}, reason = reason }
+end
+
+-- loadouts: records keyed by race. The commander's race picks the stand-in (R7).
+function SupLoadout.apply_stand_in(player, loadouts, ops)
+  ops = ops or game
+  local commander = ops.find_commander(player)
+  if not commander then return nothing(ops, 'no commander') end
+  local race = string.match(ops.commander_blueprint(commander), '\\(race_[%a_]+)\\')
+  local record = race and loadouts[race]
+  if not record then return nothing(ops, 'no record for ' .. tostring(race)) end
+  return SupLoadout.apply(player, record, ops)
+end
+
+-- Records given by script come from this computer's memory, so only a match with one human takes them (R8).
+local function with_only_human(ops, act)
+  local humans = ops.human_players()
+  if #humans ~= 1 then return nothing(ops, #humans .. ' human players') end
+  return act(humans[1])
+end
+
+function SupLoadout.apply_to_humans(loadouts, ops)
+  ops = ops or game
+  return with_only_human(ops, function(player) return SupLoadout.apply_stand_in(player, loadouts, ops) end)
+end
+
+-- One player: what the game returns is asked for once, and worn as soon as the hero exists.
+local function equip_when_spawned(player, seat, ops)
+  if not seat.record then
+    local data = ops.last_stand_data(player)
+    if not (data and data.sbp and data.sbp ~= '') then
+      nothing(ops, 'no Last Stand hero')
+      seat.done = true
+      return
+    end
+    seat.record = data
+  end
+  if ops.find_commander(player, seat.record.sbp) then
+    SupLoadout.apply(player, seat.record, ops)
+    seat.done = true
+  end
+end
+
+-- Every player, in player order, gets what the game returns for that player (R9), as soon as the hero is there (R10).
+-- `seats` is empty at first and keeps what was done. Returns how many players still wait for their hero.
+function SupLoadout.apply_as_spawned(seats, ops)
+  ops = ops or game
+  local waiting = 0
+  for i, player in ipairs(ops.all_players()) do
+    seats[i] = seats[i] or {}
+    if not seats[i].done then equip_when_spawned(player, seats[i], ops) end
+    if not seats[i].done then waiting = waiting + 1 end
+  end
+  return waiting
+end

@@ -1,0 +1,8 @@
+{
+  "name": "sup_selenon",
+  "source": "xp2_a_chapterkeepselenon",
+  "note": "PLACEHOLDER positions, from campaign markers (spec specs/maps/campaign-maps R7)",
+  "starts": [[-218, -102], [-222, -136], [-116, -94], [182, 80], [230, 76], [150, 68]],
+  "entries": [[-22, 38], [59, 16], [69, -79], [102, -37]],
+  "points": [[-118, 133], [-22, 38], [69, -85]]
+}

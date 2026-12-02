@@ -1,0 +1,69 @@
+-- The score panel shows the victory points each side holds (spec mode/scoreboard). Load after sides.scar and
+-- victory/vp_match.scar.
+SupScoreboard = {}
+
+local function human_team()
+  for index = 1, World_GetPlayerCount() do
+    local player = World_GetPlayerAt(index)
+    if Misc_IsHumanPlayer(player) then return Player_GetTeam(player) end
+  end
+end
+
+local function enemy_team()
+  local enemy = SupSides.enemies()[1]
+  if enemy then return Player_GetTeam(enemy) end
+end
+
+local function enemy_holds(point)
+  for _, player in ipairs(SupSides.enemies()) do
+    if Entity_IsStrategicPointCapturedBy(point, player) then return true end
+  end
+  return false
+end
+
+-- The panel's numbers belong to the stock "warning" of each team (wincondition.scar:115-119).
+local function write_team(team, value)
+  local name = 'vp_team' .. tostring(team + 1)
+  if not WinWarning_Exists(name) then WinWarning_Add(name, World_GetPlayerAt(1), '', '', Loc_Empty()) end
+  WinWarning_SetTextAndNumber(name, Loc_ConvertNumber(value), value)
+end
+
+local game = {
+  every_second = function(step)
+    SupScoreboard_Tick = step
+    Rule_AddInterval(SupScoreboard_Tick, 1)
+  end,
+  read = function()
+    local mine, theirs = 0, 0
+    for _, point in ipairs(SupVpMatch.game_ops.victory_points()) do
+      if SupVpMatch.game_ops.held_by_humans(point) then
+        mine = mine + 1
+      elseif enemy_holds(point) then
+        theirs = theirs + 1
+      end
+    end
+    return { mine = mine, theirs = theirs }
+  end,
+  show = function(mine, theirs)
+    local ours, enemy = human_team(), enemy_team()
+    if not ours or not enemy then return end
+    write_team(ours, mine)
+    write_team(enemy, theirs)
+    WinWarning_UpdateTickerWinningAndLosing(ours, mine, enemy, theirs)
+  end,
+}
+SupScoreboard.game_ops = game
+
+function SupScoreboard.start(settings, ops)
+  ops = ops or game
+  if (settings.scoreboard or 0) == 0 then return end
+  local shown
+  ops.every_second(function()
+    local state = ops.read()
+    local now = state.mine .. '/' .. state.theirs
+    if now ~= shown then
+      shown = now
+      ops.show(state.mine, state.theirs)
+    end
+  end)
+end

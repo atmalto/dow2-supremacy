@@ -1,0 +1,69 @@
+-- Runs the waves in a match (spec mode/waves). Load after features.scar, sides.scar, spawn.scar and
+-- waves_rules.scar.
+SupWavesMatch = {}
+
+local groups = {}
+
+local game = {
+  time = function() return World_GetGameTime() end,
+  every_second = function(step)
+    SupWaves_Tick = step
+    Rule_AddInterval(SupWaves_Tick, 1)
+  end,
+  log = print,
+  humans = function()
+    local count = 0
+    for i = 1, World_GetPlayerCount() do
+      if Misc_IsHumanPlayer(World_GetPlayerAt(i)) then count = count + 1 end
+    end
+    return count
+  end,
+  alive = function()
+    local count = 0
+    for _, group in ipairs(groups) do count = count + SGroup_CountSpawned(group) end
+    return count
+  end,
+  -- `row` holds catalog names; each stands for the first squad of its entry.
+  attack = function(number, count, row)
+    local catalog, blueprints = SupWavesMatch.catalog, {}
+    for i, name in ipairs(row) do blueprints[i] = (catalog.specials[name] or catalog.blockers[name]).squads[1] end
+    local target = SupSpawn.human_base(number)
+    table.insert(groups, SupSpawn.squads(SupSides.enemies()[1], 'sg_sup_wave_' .. number, blueprints,
+      SupSpawn.entry_position(number, target), count,
+      { enemy = true, order = function(group) Cmd_AttackMovePos(group, target) end }))
+  end,
+}
+SupWavesMatch.game_ops = game
+
+-- roster: rows of catalog names; the rows take turns (R3).
+function SupWavesMatch.start(own, roster, ops)
+  ops = ops or game
+  local waves, started_at = SupWaves.new(own), ops.time()
+  SupWavesMatch.state = { waves = waves, started_at = started_at }
+  ops.every_second(function()
+    local size = SupWaves.due(waves, ops.time() - started_at, ops.humans(), ops.alive())
+    if size then
+      ops.attack(waves.number, size, roster[math.mod(waves.number - 1, table.getn(roster)) + 1])
+      ops.log('SUP_WAVE ' .. waves.number)
+    end
+  end)
+end
+
+function SupWavesMatch.rows(now)
+  local state = SupWavesMatch.state
+  if not state then return {} end
+  local left = math.ceil(state.waves.next_at - (now - state.started_at))
+  return { { kind = 'timer', rank = 40, value = math.max(0, left), max = 0,
+    label = 'Wave ' .. (state.waves.number + 1), detail = left <= 0 and 'held back' or '' } }
+end
+
+SupFeatures.add({
+  name = 'waves',
+  schema = { on = 'bool', intensity = 'intensity', first = 'positive', every = 'positive', squads = 'positive',
+    growth = 'number', per_human = 'number', max_alive = 'positive' },
+  start = function(settings)
+    SupWavesMatch.catalog = settings.catalog
+    SupWavesMatch.start(settings.waves, settings.catalog.wave_roster)
+  end,
+  rows = SupWavesMatch.rows,
+})

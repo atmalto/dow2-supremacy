@@ -1,0 +1,55 @@
+-- Shows the mode's log lines to the players (spec mode/announce).
+SupAnnounce = {}
+
+local texts = {
+  ['SUP_MODE started'] = 'SUPREMACY: hold all 3 victory points',
+  ['SUP_MODE countdown started'] = 'All 3 points held - keep them',
+  ['SUP_MODE countdown stopped'] = 'A point is lost - countdown reset',
+  ['SUP_MODE verdict win'] = 'VICTORY',
+  ['SUP_MODE verdict loss'] = 'DEFEAT - time is up',
+  ['SUP_TECH tier 2 granted'] = 'Tier 2 technology granted',
+  ['SUP_TECH tier 3 granted'] = 'Tier 3 technology granted',
+  ['SUP_MOMENTUM broken'] = 'Enemy momentum broken - they fall back',
+  ['SUP_MOMENTUM resumed'] = 'The enemy advances again',
+}
+
+local outcomes = {
+  started = function(event) return event.title .. ': ' .. event.hint end,
+  strike = function(event) return event.title end,
+  beaten = function(event) return event.title .. ' beaten' end,
+  unleash = function(event) return event.title .. ': it breaks free' end,
+  cleared = function(event) return event.title .. ' cleared' end,
+}
+
+local function text_of(line, event_list)
+  if texts[line] then return texts[line] end
+  -- The game's Lua has no %S (seen 2026-11-28).
+  local _, _, name, outcome = string.find(line, '^SUP_EVENT ([^ ]+) ([^ ]+)$')
+  if name then
+    local event = event_list and event_list[name]
+    return event and outcomes[outcome] and outcomes[outcome](event)
+  end
+  local _, _, countdown = string.find(line, '^SUP_MODE countdown (%d+)$')
+  if countdown then return 'Victory in ' .. countdown .. ' seconds' end
+  local _, _, wave = string.find(line, '^SUP_WAVE (%d+)$')
+  if wave then return 'Wave ' .. wave .. ' is coming' end
+  local _, _, left = string.find(line, '^SUP_MODE time left (%d+)$')
+  if left then
+    local minutes = math.floor(tonumber(left) / 60)
+    return minutes .. (minutes == 1 and ' minute left' or ' minutes left')
+  end
+end
+
+local function cue(text)
+  UI_CreateEventCueWithPosition('hud/intel_panel/event_icon_killed', LOC(text), World_Pos(0, 0, 0), 0, false)
+end
+
+-- A log function: prints the line, then shows it when a player needs it (R1-R3). `show` and `log` are for tests.
+function SupAnnounce.new(settings, show, log)
+  show, log = show or cue, log or print
+  return function(line)
+    log(line)
+    local text = text_of(line, settings.event_list)
+    if text and (settings.announce or 0) > 0 then show(text) end
+  end
+end

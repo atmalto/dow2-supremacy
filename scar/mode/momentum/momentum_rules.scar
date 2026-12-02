@@ -1,0 +1,23 @@
+-- The enemy's morale: deaths and time in, outcome out; no game calls (specs/mode/extras R4, R5).
+SupMomentum = {}
+
+function SupMomentum.new(size, pause)
+  return { size = size, left = size, pause = pause, resume_at = nil }
+end
+
+-- One AI squad died. Returns nil during the pause, else 'hit' or 'broke'.
+function SupMomentum.kill(momentum, now)
+  if momentum.resume_at then return nil end
+  momentum.left = momentum.left - 1
+  if momentum.left > 0 then return 'hit' end
+  momentum.resume_at = now + momentum.pause
+  return 'broke'
+end
+
+-- Returns 'resume' once, when the pause is over.
+function SupMomentum.step(momentum, now)
+  if not momentum.resume_at or now < momentum.resume_at then return nil end
+  momentum.resume_at = nil
+  momentum.left = momentum.size
+  return 'resume'
+end

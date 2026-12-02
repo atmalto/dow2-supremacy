@@ -1,0 +1,33 @@
+-- Supremacy catalog (specs/mode/features R16, R22). Paths as the game reads them; each is looked up at the start.
+-- Only add what was seen working in a game.
+SupCatalog = {
+  blockers = { -- squads or building
+    cultists = { squads = { 'sbps\\pvp\\race_chaos\\troops\\csm_cultist' }, count = 3 },
+    turret = { building = 'ebps\\pvp\\race_ork\\buildings\\ork_orky_turret' },
+  },
+  specials = { -- squads or ability; used as an event's penalty or strike
+    daemon = { squads = { 'sbps\\pvp\\race_chaos\\troops\\csm_great_unclean_one' }, count = 1 },
+    russ_column = { squads = { 'sbps\\pvp\\race_imperial_guard\\vehicles\\ig_leman_russ' }, count = 3 },
+    artillery = {
+      ability = 'ability/xp2/campaign/race_imperial_guard/specialist/ig_specialist_offense_5_damage_aoe_artillery_improved' },
+    weirdboy = { squads = { 'sbps\\pvp\\race_ork\\troops\\ork_weirdboy' }, count = 1 },
+    juggernaut = { squads = { 'sbps\\pvp\\race_chaos\\troops\\csm_juggernaut' }, count = 1 },
+    wraithlord = { squads = { 'sbps\\pvp\\race_eldar\\vehicles\\eld_wraithlord' }, count = 1 },
+    terminators = { squads = { 'sbps\\pvp\\race_marine\\troops\\sm_terminator',
+      'sbps\\pvp\\race_marine\\troops\\sm_terminator_assault' }, count = 2 },
+    stormtroopers = { squads = { 'sbps\\pvp\\race_imperial_guard\\troops\\ig_stormtrooper_squad' }, count = 2 },
+    champions = { squads = { 'sbps\\pvp\\race_ork\\troops\\ork_weirdboy',
+      'sbps\\pvp\\race_chaos\\troops\\csm_juggernaut', 'sbps\\pvp\\race_eldar\\vehicles\\eld_wraithlord' }, count = 3 },
+  },
+  rewards = { -- pay (requisition to each human), squads (join the humans) or heal
+    requisition = { pay = 500 },
+    dreadnought = { squads = { 'sbps\\pvp\\race_marine\\vehicles\\sm_venerable_dreadnought' }, count = 1 },
+    blessing = { heal = 1 },
+  },
+  -- Which squads each wave takes; the rows would take turns, a wave's squads take their row in turn.
+  wave_roster = {
+    { 'cultists' },
+    { 'cultists' },
+    { 'cultists', 'cultists', 'cultists', 'russ_column' },
+  },
+}

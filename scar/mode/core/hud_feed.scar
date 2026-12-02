@@ -1,0 +1,49 @@
+-- Prints the match panel's rows and numbers at the start, then once a second; our DLL reads them (spec ui/match-hud,
+-- mode/features R17; format in specs/mode/features/data-model.md). Load after features.scar, vp_match.scar and
+-- scoreboard.scar.
+SupHud = {}
+
+local game = {
+  every_second = function(step)
+    SupHud_Tick = step
+    Rule_AddInterval(SupHud_Tick, 1)
+  end,
+  stop = function() Rule_Remove(SupHud_Tick) end,
+  time = function() return World_GetGameTime() end,
+  match = function() return SupVpMatch.current, SupVpMatch.started_at end,
+  points = function() return SupScoreboard.game_ops.read() end,
+  rows = function(now) return SupFeatures.rows(now) end,
+  log = print,
+}
+SupHud.game_ops = game
+
+local function seconds(value) return math.max(0, math.ceil(value)) end
+
+-- '|' separates the fields, so no text may carry it.
+local function plain(text) return (string.gsub(text or '', '[|\r\n]', ' ')) end
+
+-- Start after the features, whose records it reads.
+function SupHud.start(ops)
+  ops = ops or game
+  local function feed()
+    local match, started_at = ops.match()
+    if match.verdict then
+      ops.stop()
+      return
+    end
+    local now = ops.time()
+    local elapsed = now - started_at
+    local points = ops.points()
+    local rows = ops.rows(now)
+    for _, row in ipairs(rows) do
+      ops.log(string.format('SUP_ROW|%s|%d|%d|%d|%s|%s', row.kind, row.rank, row.value, row.max, plain(row.label),
+        plain(row.detail)))
+    end
+    local win = -1
+    if match.started then win = seconds(match.countdown - (elapsed - match.started)) end
+    ops.log(string.format('SUP_HUD left=%d mine=%d theirs=%d win=%d hold=%d rows=%d',
+      seconds(match.limit - elapsed), points.mine, points.theirs, win, match.countdown, table.getn(rows)))
+  end
+  ops.every_second(feed)
+  feed()
+end

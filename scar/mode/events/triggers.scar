@@ -1,0 +1,46 @@
+-- Which events fire at which second (specs/mode/features R7, R8, R15). No game calls.
+SupTriggers = {}
+
+-- One entry per allowed event, in the allowed order. `scale` stretches repeats and cooldowns.
+function SupTriggers.new(events, allow, scale)
+  local list = {}
+  for _, name in ipairs(allow) do
+    local trigger = events[name].trigger
+    table.insert(list, {
+      name = name,
+      next_at = trigger.at,
+      every = trigger.every and math.floor(trigger.every * scale),
+      captured = trigger.captured,
+      delay = trigger.delay,
+      cooldown = trigger.cooldown and math.floor(trigger.cooldown * scale),
+      quiet_until = 0,
+    })
+  end
+  return list
+end
+
+-- The humans have just captured `point`, of kind 'victory' or 'requisition'.
+function SupTriggers.captured(list, kind, elapsed, point)
+  for _, one in ipairs(list) do
+    if one.captured == kind and elapsed >= one.quiet_until then
+      one.quiet_until = elapsed + one.cooldown
+      one.pending_at, one.point = elapsed + one.delay, point
+    end
+  end
+end
+
+-- The events firing now: { { name, point? }, ... }.
+function SupTriggers.due(list, elapsed)
+  local fired = {}
+  for _, one in ipairs(list) do
+    if one.next_at and elapsed >= one.next_at then
+      table.insert(fired, { name = one.name })
+      if one.every then one.next_at = one.next_at + one.every else one.next_at = nil end
+    end
+    if one.pending_at and elapsed >= one.pending_at then
+      table.insert(fired, { name = one.name, point = one.point })
+      one.pending_at, one.point = nil, nil
+    end
+  end
+  return fired
+end

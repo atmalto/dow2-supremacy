@@ -1,0 +1,21 @@
+-- Who is the enemy (spec mode/sides): a computer player on the humans' team is an ally.
+SupSides = {}
+
+function SupSides.is_enemy(player)
+  if Misc_IsHumanPlayer(player) then return false end
+  local team = Player_GetTeam(player)
+  for i = 1, World_GetPlayerCount() do
+    local other = World_GetPlayerAt(i)
+    if Misc_IsHumanPlayer(other) and Player_GetTeam(other) == team then return false end
+  end
+  return true
+end
+
+function SupSides.enemies()
+  local found = {}
+  for i = 1, World_GetPlayerCount() do
+    local player = World_GetPlayerAt(i)
+    if SupSides.is_enemy(player) then table.insert(found, player) end
+  end
+  return found
+end

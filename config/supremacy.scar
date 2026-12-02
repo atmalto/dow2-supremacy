@@ -1,0 +1,11 @@
+-- Supremacy: what the lobby host chooses (specs/mode/features R1). Rebuild the map scripts after a change.
+-- intensity: 'low', 'normal' or 'high'. The numbers behind it are in config/tuning.scar.
+SupConfig = {
+  victory  = { countdown = 120, limit = 2400 }, -- hold all 3 points this long; win them within the limit (outline)
+  tech     = { on = true },                     -- tiers granted at fixed times instead of researched
+  ai_boost = { on = true, intensity = 'normal' },
+  momentum = { on = true, intensity = 'normal' },
+  waves    = { on = true, intensity = 'normal' },
+  events   = { on = true, intensity = 'normal',
+               allow = { 'cult_ritual', 'flank', 'bombardment', 'turret_nest', 'champions' } },
+}

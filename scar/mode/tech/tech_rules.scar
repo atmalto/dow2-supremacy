@@ -1,0 +1,15 @@
+-- Which tiers are due: time in, tiers out; no game calls (specs/mode/extras R1-R3).
+SupTech = {}
+
+-- Tiers that became due and were not granted yet; marks them granted. schedule[tier] = seconds, 0 or nil = off.
+function SupTech.due(schedule, elapsed, granted)
+  local due = {}
+  for _, tier in ipairs({ 2, 3 }) do
+    local at = schedule[tier]
+    if at and at > 0 and elapsed >= at and not granted[tier] then
+      granted[tier] = true
+      due[#due + 1] = tier
+    end
+  end
+  return due
+end

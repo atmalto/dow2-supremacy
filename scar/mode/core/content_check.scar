@@ -1,0 +1,98 @@
+-- Checks the event list and the catalog before a match starts (specs/mode/features R3, R22).
+SupContent = {}
+
+local kinds = { 'squads', 'building', 'ability', 'pay', 'heal' }
+local sections = {
+  { name = 'blockers', takes = { squads = true, building = true } },
+  { name = 'specials', takes = { squads = true, ability = true } },
+  { name = 'rewards', takes = { pay = true, squads = true, heal = true } },
+}
+local spots = { open_point = true, held_point = true, trigger_point = true, entry = true }
+local point_kinds = { victory = true, requisition = true }
+
+-- Whether the running game has this blueprint or ability.
+function SupContent.in_game(path)
+  local found = pcall(World_GetPropertyBagGroupID, path)
+  return found
+end
+
+local function paths_of(entry)
+  if entry.squads then return entry.squads end
+  return { entry.building or entry.ability }
+end
+
+local function check_entry(entry, takes, exists)
+  local found, count = nil, 0
+  for _, kind in ipairs(kinds) do
+    if entry[kind] ~= nil then found, count = kind, count + 1 end
+  end
+  if count ~= 1 or not takes[found] then return 'needs exactly one kind that fits its section' end
+  if found == 'squads' and (type(entry.count) ~= 'number' or entry.count < 1 or table.getn(entry.squads) < 1) then
+    return 'needs squads and a count of 1 or more'
+  end
+  for _, path in ipairs(paths_of(entry)) do
+    if not exists(path) then return 'the game has no ' .. tostring(path) end
+  end
+end
+
+local function check_catalog(catalog, exists)
+  for _, section in ipairs(sections) do
+    for name, entry in pairs(catalog[section.name] or {}) do
+      local why = check_entry(entry, section.takes, exists)
+      if why then return 'catalog.' .. section.name .. '.' .. name .. ': ' .. why end
+    end
+  end
+  for _, row in ipairs(catalog.wave_roster or {}) do
+    for _, name in ipairs(row) do
+      local entry = catalog.specials[name] or catalog.blockers[name]
+      if not entry or not entry.squads then return 'catalog.wave_roster: no squads called ' .. tostring(name) end
+    end
+  end
+end
+
+local function number_of(value, least)
+  return type(value) == 'number' and value >= least
+end
+
+local function check_trigger(trigger)
+  if type(trigger) ~= 'table' then return false end
+  if trigger.captured then
+    return point_kinds[trigger.captured] == true and number_of(trigger.delay, 0) and number_of(trigger.cooldown, 0)
+  end
+  return number_of(trigger.at, 0) and (trigger.every == nil or number_of(trigger.every, 1))
+end
+
+local function is_text(value)
+  return type(value) == 'string' and not string.find(value, '|', 1, true)
+end
+
+local function check_event(event, catalog)
+  if not is_text(event.title) then return 'needs a title without |' end
+  if not check_trigger(event.trigger) then return 'bad trigger' end
+  if not spots[event.spot] then return 'unknown spot ' .. tostring(event.spot) end
+  if event.spot == 'trigger_point' and not event.trigger.captured then return 'trigger_point needs a capture trigger' end
+  if (event.blocker == nil) == (event.strike == nil) then return 'needs exactly one of blocker and strike' end
+  if event.strike then
+    if not catalog.specials[event.strike] then return 'no special called ' .. tostring(event.strike) end
+    return
+  end
+  if event.spot == 'entry' then return 'a blocker needs a point spot' end
+  if not number_of(event.limit, 1) then return 'needs a limit above 0' end
+  if not is_text(event.hint) then return 'needs a hint without |' end
+  if not catalog.blockers[event.blocker] then return 'no blocker called ' .. tostring(event.blocker) end
+  if not catalog.rewards[event.reward] then return 'no reward called ' .. tostring(event.reward) end
+  if not catalog.specials[event.penalty] then return 'no special called ' .. tostring(event.penalty) end
+end
+
+-- Returns why the content is refused, or nil. `exists(path)` asks the game.
+function SupContent.check(events, catalog, allow, exists)
+  local why = check_catalog(catalog, exists)
+  if why then return why end
+  for name, event in pairs(events) do
+    why = check_event(event, catalog)
+    if why then return 'events.' .. name .. ': ' .. why end
+  end
+  for _, name in ipairs(allow) do
+    if not events[name] then return 'supremacy.scar events.allow: no event called ' .. tostring(name) end
+  end
+end
