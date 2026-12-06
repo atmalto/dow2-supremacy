@@ -1,5 +1,7 @@
 #include "picker_view_hook.h"
 
+#include <string>
+
 #include "code_patch.h"
 #include "dll_log.h"
 
@@ -15,6 +17,14 @@ unsigned char* const kBuild = reinterpret_cast<unsigned char*>(0x489263);
 const unsigned char kBuildPrologue[] = {0xB8, 0x4F, 0xDE, 0xF0, 0x00};
 // thiscall that ignores `this` and takes the picker.
 using BuildView = void(__stdcall*)(void* picker);
+// The picker's OnSelectHero: thiscall(picker, entry as text).
+constexpr int kEntryAt = 80;
+constexpr unsigned long kSelectHero = 0x4889C2;
+using SelectHero = void(__thiscall*)(void* picker, const char* entry);
+// The clan or chapter colour object the picker keeps, and the game's two calls that put it on a view.
+constexpr int kColoursAt = 176;
+constexpr unsigned long kCopyColours = 0x4A8FB2;  // view in eax, the object on the stack
+constexpr unsigned long kColourStep = 0x4A83F3;   // fastcall(0, 0, view)
 
 void* stock_fill = nullptr;
 
@@ -52,6 +62,33 @@ __declspec(naked) void on_fill() {
   }
 }
 }  // namespace
+
+void show_picker_again() {
+  char* picker = const_cast<char*>(filled_picker);
+  if (!picker) return;
+  restore_view(picker);
+  // The game's own pick of the hero the picker holds: it loads the model into the new view.
+  const std::string entry = std::to_string(*reinterpret_cast<const int*>(picker + kEntryAt));
+  reinterpret_cast<SelectHero>(kSelectHero)(picker, entry.c_str());
+  // The colours, as the end of the game's clan/chapter change (0x489393) applies them. Both calls may leave their
+  // arguments on the stack, so the stack pointer is put back.
+  void* const view = *reinterpret_cast<void**>(picker + kViewAt);
+  char* const colours = picker + kColoursAt;
+  const unsigned long copy_colours = kCopyColours, colour_step = kColourStep;
+  __asm {
+    mov esi, esp
+    push colours
+    mov eax, view
+    call copy_colours
+    mov esp, esi
+    push view
+    xor ecx, ecx
+    xor edx, edx
+    call colour_step
+    mov esp, esi
+  }
+  write_log("lobby gear: 'Select Hero' shown again with entry %s", entry.c_str());
+}
 
 int picker_slot() { return filled_picker ? *reinterpret_cast<const int*>(filled_picker + kSlotAt) : -1; }
 

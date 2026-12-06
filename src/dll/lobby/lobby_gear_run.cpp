@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "dll_log.h"
+#include "gear_buttons_hook.h"
 #include "gear_model.h"
 #include "gear_screen.h"
 #include "hero_map_file.h"
@@ -100,10 +101,10 @@ int choose_entry_on_open(const PickerPickRecord& preselected) {
   return sent;
 }
 
-// After the game took the "Ready", before the lobby draws a frame (R4). The Last Stand data is activated only now:
-// the game must take the "Ready" without it.
-void open_pending() {
-  if (pending.empty()) return;
+// Before the game takes the "Ready" (R47): the gear screen comes over the picker, which keeps the pick until a button
+// of the gear screen decides. False: nothing to show, the "Ready" runs at once.
+bool open_gear() {
+  if (pending.empty()) return false;
   const int record = activate_last_stand_data() ? find_hero_record(pending) : -1;
   const bool succeeded = record >= 0 && show_gear_screen(record);
   gear.opened(succeeded);
@@ -115,6 +116,17 @@ void open_pending() {
               pending.c_str());
   }
   pending.clear();
+  return succeeded;
+}
+
+// The gear screen's own button was used (R48, R49): "Ready" has given the pick to the lobby; after "Back" the picker
+// shows again with the hero it had.
+void on_gear_button(GearButton button) {
+  const HeldOutcome outcome = press_held_accept(button);
+  write_log("lobby gear: gear screen %s, %s", button == GearButton::Ready ? "Ready" : "Back",
+            outcome == HeldOutcome::RunAccept ? "the pick goes to the lobby"
+            : outcome == HeldOutcome::DropAccept ? "the pick is dropped" : "nothing was held");
+  if (outcome == HeldOutcome::DropAccept) show_picker_again();
 }
 }  // namespace
 
@@ -127,7 +139,8 @@ const char* prepare_lobby_gear() {
   // Without it the lobby names the own slot from the Last Stand list while the data is active.
   if (!refusal) refusal = install_lobby_list_hook();
   if (!refusal) refusal = install_picker_open_hook(&choose_entry_on_open);
-  if (!refusal) refusal = install_picker_accept_hook(&choose_entry, &open_pending);
+  if (!refusal) refusal = install_gear_buttons_hook(&on_gear_button);
+  if (!refusal) refusal = install_picker_accept_hook(&choose_entry, &open_gear);
   usable = !refusal;
   // The picker's model is extra: without it the gear screen still works, and the game shows its own model.
   const char* model_refusal = refusal ? nullptr : check_gear_model_code();
@@ -143,10 +156,12 @@ void run_lobby_gear(bool lobby_open) {
   switch (step) {
     case GearStep::Dismiss:
       hide_gear_screen();
+      lose_held_accept();  // R50
       write_log("lobby gear: lobby gone, screen taken down");
       break;
     case GearStep::Closed:
       write_log("lobby gear: closed, sending the heroes again");
+      if (is_accept_held()) on_gear_button(GearButton::Back);  // closed without either button: nothing was accepted
       resend_own_heroes();
       break;
     case GearStep::Release:

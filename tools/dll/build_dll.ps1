@@ -23,6 +23,7 @@ $tests = [ordered]@{
     seat_choice     = 'seat_choice', 'received_loadouts', 'unit_path'
     tls_flow        = 'tls_flow'
     lobby_gear      = 'lobby_gear'
+    held_pick       = 'held_pick'
     save_rule       = 'lobby_gear'
     army_rule       = @()
     save_name       = @()
